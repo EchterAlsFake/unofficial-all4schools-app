@@ -1,12 +1,14 @@
 # Unofficial All4Schools client
 
-An independent, mobile-first student app built with Python 3.15, asyncio, and Qt Quick. Sign in with your Edith-Stein-Schulstiftung account to load your weekly timetable. The demo is available from the sign-in screen and uses fictional timetable and grade data.
+An independent, mobile-first student app built with Python 3.15, asyncio, and Qt Quick. Sign in with your Edith-Stein-Schulstiftung account to load your weekly timetable.
 
 Settings offers German and English, light and dark themes, purple, blue and teal accents, high contrast, and reduced motion. Cancelled and changed lessons have distinct labels. The edge glow shows network activity and stays static with reduced motion.
 
 Opt in to [timetable notifications](docs/notifications.md) in Settings to get local alerts for newly changed or cancelled lessons while signed in.
 
 After a successful school sign-in, choose whether to save it on this device. Android and iOS offer biometric unlock first when available, with an eight-digit PIN or passphrase as a fallback. You can also choose PIN or passphrase only, which is the default on desktop. Schulplan can enable biometrics later under **Settings → School account**.
+
+When biometrics are enabled for a saved account, Schulplan prompts once when you start the app. Cancel the prompt to enter your vault PIN or passphrase.
 
 iOS supports Face ID and Touch ID. On Android, the phone must rate the fingerprint or face sensor as Class 3 to authorize the vault's Keystore key. [Android biometric security classes](https://source.android.com/docs/security/features/biometric)
 

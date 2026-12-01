@@ -1434,22 +1434,6 @@ ApplicationWindow {
                                 signInCard.useSchoolPassword = !signInCard.useSchoolPassword
                             }
                         }
-                        Flow {
-                            visible: !signInCard.offering
-                            Layout.fillWidth: true
-                            spacing: 8
-                            AppButton {
-                                quiet: true
-                                text: qsTr("Demo ausprobieren")
-                                enabled: !window.backend.loginBusy
-                                onClicked: window.backend.showDemo()
-                            }
-                            AppButton {
-                                quiet: true
-                                text: qsTr("Schulportal öffnen")
-                                onClicked: window.backend.openPortal()
-                            }
-                        }
                     }
                 }
 
@@ -1718,12 +1702,6 @@ ApplicationWindow {
                                 Layout.leftMargin: 8
                                 visible: text.length > 0
                                 text: window.backend.vaultMessage
-                            }
-                            SettingDivider { visible: window.backend.savedLogin || window.backend.hasProvider }
-                            SettingAction {
-                                text: qsTr("Schulportal öffnen")
-                                trailingGlyph: "external"
-                                onClicked: window.backend.openPortal()
                             }
                         }
 

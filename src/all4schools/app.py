@@ -17,7 +17,7 @@ from PySide6.QtCore import (
     QCoreApplication, QDate, QLocale, QObject, Property, QSettings, QStandardPaths,
     QT_TRANSLATE_NOOP, Qt, QUrl, Signal, Slot,
 )
-from PySide6.QtGui import QDesktopServices, QGuiApplication
+from PySide6.QtGui import QGuiApplication
 from PySide6.QtQml import QQmlApplicationEngine
 
 from . import __version__
@@ -27,7 +27,6 @@ from .diagnostics import DiagnosticClient, platform_name
 from .display import DisplayOutline
 from .notifications import POLL_SECONDS, Notifier, platform_notifier, upcoming_changes
 from .portal import (
-    SCHOOL_PORTAL,
     SCHOOL_TZ,
     AuthenticationRejected,
     PortalTimetable,
@@ -800,9 +799,9 @@ class AppState(QObject):
             username, password = await asyncio.to_thread(self._vault.unlock_with_biometrics, key)
             del key
         except Exception as exc:
+            self._biometric_fallback = True
             if isinstance(exc, BiometricError) and exc.result == Result.CANCELLED:
                 return
-            self._biometric_fallback = True
             if isinstance(exc, VaultUnlockError) or (isinstance(exc, BiometricError) and exc.result == Result.INVALIDATED):
                 try:
                     self._biometrics.remove()
@@ -858,12 +857,6 @@ class AppState(QObject):
         self.loginChanged.emit()
 
     @Slot()
-    def showDemo(self):
-        if not self.loginBusy and not self.offerSavedLogin:
-            self._set_provider(self._demo_provider)
-            self.load()
-
-    @Slot()
     def signOut(self):
         if self.loginAvailable and not self.biometricsBusy:
             self._cancel("login")
@@ -889,10 +882,6 @@ class AppState(QObject):
             self._lessons = ()
             self.timetableChanged.emit()
             self._request_week()
-
-    @Slot()
-    def openPortal(self):
-        QDesktopServices.openUrl(QUrl(SCHOOL_PORTAL))
 
     @Slot(bool)
     def setUpdateConsent(self, enabled):
@@ -1005,6 +994,7 @@ async def run_gui(app: QGuiApplication, state: AppState) -> int:
     android = sys.platform == "android"
     mobile = android or sys.platform == "ios"
     restore_android_window = False
+    startup_unlock_pending = state.biometricsEnabled and not state.hasProvider
 
     def background_changed():
         if not state.backgroundMonitoring and not window.isVisible():
@@ -1023,6 +1013,14 @@ async def run_gui(app: QGuiApplication, state: AppState) -> int:
         state.servicesChanged.emit()
         state.notificationsChanged.emit()
 
+    def unlock_at_startup(application_state):
+        nonlocal startup_unlock_pending
+        if (startup_unlock_pending and application_state == Qt.ApplicationState.ApplicationActive
+                and window.isVisible()):
+            startup_unlock_pending = False
+            if window.property("page") == 0:
+                state.unlockBiometrically()
+
     def application_state_changed(application_state):
         nonlocal restore_android_window
         if (application_state == Qt.ApplicationState.ApplicationSuspended
@@ -1039,10 +1037,12 @@ async def run_gui(app: QGuiApplication, state: AppState) -> int:
                 restore_android_window = False
                 window.show()
                 window.requestUpdate()
+            unlock_at_startup(application_state)
 
     app.applicationStateChanged.connect(application_state_changed)
     state.appearance.languageChanged.connect(language_changed)
     state.load()
+    unlock_at_startup(app.applicationState())
     state.checkUpdates()
     try:
         await closed.wait()

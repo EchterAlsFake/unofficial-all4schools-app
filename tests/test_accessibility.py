@@ -12,7 +12,7 @@ import pytest
 
 from all4schools import transport
 from all4schools.app import AppState, run_gui
-from all4schools.biometrics import BiometricVault
+from all4schools.biometrics import BiometricError, BiometricVault, Result
 from all4schools.student import DemoProvider
 from all4schools.vault import CredentialVault
 
@@ -149,8 +149,12 @@ def test_saved_login_shows_validation_and_signed_out_navigation(tmp_path, mobile
             assert settings_tab.isVisible() and settings_tab.mapToScene(QPointF()).y() > 580
             press(settings_tab)
             assert window.property("page") == 2 and item("englishChoice").isVisible()
+            assert "Schulportal öffnen" not in {child.property("text") for child in window.findChildren(QObject)}
             press(item("homeTab"))
             assert window.property("page") == 0
+            assert {"Demo ausprobieren", "Schulportal öffnen"}.isdisjoint(
+                child.property("text") for child in window.findChildren(QObject)
+            )
 
             item("portalUsername").setProperty("text", "student@example.test")
             item("portalPassword").setProperty("text", "school password")
@@ -211,6 +215,66 @@ def test_saved_login_shows_validation_and_signed_out_navigation(tmp_path, mobile
             assert await gui == 0
 
     asyncio.run(check_form(), loop_factory=lambda: QAsyncioEventLoop(app))
+
+
+@pytest.mark.parametrize("outcome", [None, Result.CANCELLED, Result.SUCCESS])
+def test_saved_biometric_login_prompts_once_on_startup(tmp_path, outcome):
+    app = QGuiApplication.instance() or QGuiApplication([])
+    app.setQuitOnLastWindowClosed(False)
+    settings = QSettings(str(tmp_path / "appearance.ini"), QSettings.Format.IniFormat)
+    vault = CredentialVault(tmp_path / "saved.vault")
+    encrypted, key = vault.encrypt_for_biometrics("student@example.test", "school password", "04286195")
+    vault.save(encrypted)
+    requests = []
+    prompts = []
+
+    class Device:
+        method = "faceID"
+
+        def available(self):
+            return True
+
+        async def authorize(self, enroll, data, prompt):
+            prompts.append((enroll, data))
+            if outcome == Result.CANCELLED:
+                raise BiometricError(outcome)
+            return key
+
+    async def authenticate(username, password):
+        requests.append((username, password))
+        return DemoProvider()
+
+    sidecar = tmp_path / "saved.biometric"
+    if outcome is not None:
+        sidecar.write_bytes(b"device-wrapped-key")
+    state = AppState(DemoProvider(), settings, authenticate=authenticate, vault=vault,
+                     biometrics=BiometricVault(sidecar, Device()))
+
+    async def check_startup():
+        gui = asyncio.create_task(run_gui(app, state))
+        await asyncio.sleep(.14)
+        window, = app.topLevelWindows()
+        try:
+            if app.applicationState() != Qt.ApplicationState.ApplicationActive:
+                app.applicationStateChanged.emit(Qt.ApplicationState.ApplicationActive)
+            if task := state._tasks.get("login"):
+                await task
+            assert prompts == ([] if outcome is None else [(False, b"device-wrapped-key")])
+            if outcome == Result.SUCCESS:
+                assert state.hasProvider and requests == [("student@example.test", "school password")]
+                state.signOut()
+            else:
+                assert not state.hasProvider and not requests
+                assert find_item(window.contentItem(), "vaultPassphrase").isVisible()
+            app.applicationStateChanged.emit(Qt.ApplicationState.ApplicationInactive)
+            app.applicationStateChanged.emit(Qt.ApplicationState.ApplicationActive)
+            await asyncio.sleep(0)
+            assert len(prompts) == int(outcome is not None)
+        finally:
+            window.close()
+            assert await gui == 0
+
+    asyncio.run(check_startup(), loop_factory=lambda: QAsyncioEventLoop(app))
 
 
 def luminance(color):

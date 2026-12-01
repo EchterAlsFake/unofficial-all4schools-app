@@ -378,14 +378,6 @@
         <translation>Sign in</translation>
     </message>
     <message>
-        <source>Demo ausprobieren</source>
-        <translation>Try the demo</translation>
-    </message>
-    <message>
-        <source>Schulportal öffnen</source>
-        <translation>Open school portal</translation>
-    </message>
-    <message>
         <source>Die Demo konnte nicht geladen werden.</source>
         <translation>The demo could not be loaded.</translation>
     </message>
