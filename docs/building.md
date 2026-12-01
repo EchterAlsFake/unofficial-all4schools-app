@@ -15,6 +15,22 @@ uv run --no-sync python packaging/build_desktop.py
 
 Builds are staged under `build/desktop/`. The standalone bundle omits Qt's QML debugging plugins. On Linux, if `strip` is available, the builder also removes debug information from the packaged curl wrapper. Check startup, window resizing, file dialogs, shutdown and HTTPS before distributing a build. Sign public installers with the platform's signing tools and include the corresponding source and dependency notices.
 
+## Signed release artifacts
+
+Run **Build release artifacts** manually from the trusted branch. It builds a Windows x86-64 portable ZIP, a macOS ARM64 DMG, a Linux x86-64 archive and, by default, an iOS ARM64 IPA. The separate **Build iOS** workflow produces a device IPA for re-signing.
+
+Add the following secrets to the repository's `signing` environment.
+
+| Target | Secrets |
+| --- | --- |
+| Windows | `CERTUM_EMAIL` and `CERTUM_OTP` for the SimplySign account and its TOTP seed |
+| macOS | `MACOS_CERT_P12_BASE64`, `MACOS_CERT_PASSWORD`, `APPLE_ID`, `APPLE_APP_PASSWORD` and `APPLE_TEAM_ID` |
+| iOS | `IOS_CERT_P12_BASE64` (or `IOS_CERT_12_BASE64`), `IOS_CERT_PASSWORD`, `IOS_PROVISION_PROFILE_BASE64` and `APPLE_TEAM_ID` |
+
+The macOS certificate is a **Developer ID Application** identity. The iOS certificate is an **Apple Distribution** identity authorized by an Ad Hoc or App Store Connect profile for `me.echteralsfake.planstunde`. Ad Hoc profiles authorize installation on the devices listed in the profile. App Store Connect profiles are for submission to Apple. This workflow produces artifacts for review and has no publishing step.
+
+Each job downloads its artifact back from GitHub and verifies its SHA-256 checksum. Windows verifies Authenticode signatures inside the ZIP. macOS verifies the Developer ID signatures and the stapled notarization ticket. iOS checks the app and nested signatures, embedded profile, certificate and entitlements. Linux ships as a checksum-verified archive. Run `python3 packaging/release_artifact.py --verify <archive>` beside the downloaded checksum for an additional local check.
+
 ## Android
 
 Use a Linux host with JDK 21, Ant, the Rust toolchain managed by rustup, the Android SDK Platform and Build Tools 36, and NDK r28c. The app targets Android API 36, with API 28 as the minimum. The build takes your matching API 28 wheel pair and patches QtAsyncio inside the target wheel as well as the build environment. The Android recipes build the locked Cryptography version against the bundled OpenSSL for the local vault.

@@ -33,6 +33,7 @@ def deploy_app(app: Path, destination: Path, dry_run: bool) -> None:
         metadata = (
             f" --company-name={ORGANIZATION_NAME} --product-name={APP_NAME} --file-description={APP_NAME}"
             f" --file-version={__version__} --product-version={__version__}"
+            " --assume-yes-for-downloads"
         )
     config = configparser.ConfigParser()
     config["app"] = {"title": APP_NAME, "project_dir": str(app), "input_file": str(app / "main.py"),

@@ -1,0 +1,151 @@
+name: Build release artifacts
+
+on:
+  workflow_dispatch:
+    inputs:
+      include_ios:
+        description: Build and verify a provisioned iOS IPA
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-signing
+  cancel-in-progress: false
+
+jobs:
+  desktop:
+    name: ${{ matrix.platform }} desktop
+    runs-on: ${{ matrix.runner }}
+    environment: signing
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: Windows
+            runner: windows-latest
+            artifact: Planstunde-windows-x86_64.zip
+          - platform: macOS
+            runner: macos-15
+            artifact: Planstunde-macos-arm64.dmg
+          - platform: Linux
+            runner: ubuntu-24.04
+            artifact: Planstunde-linux-x86_64.tar.xz
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
+        with:
+          enable-cache: true
+      - name: Install Linux build dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libegl1 libopengl0 libgl1 libxkbcommon-x11-0 libxcb-cursor0 patchelf
+      - name: Build standalone app
+        run: |
+          uv sync --locked
+          uv pip install Nuitka==4.3.4 ordered-set==4.1.0
+          uv run --no-sync python packaging/build_desktop.py
+          uv run --no-sync python -c "from pathlib import Path; Path('build/release').mkdir(parents=True, exist_ok=True)"
+      - name: Install the pinned Certum signing tool
+        if: runner.os == 'Windows'
+        uses: ./.github/actions/setup-windows-signing
+      - name: Sign Windows executables and libraries and package portable ZIP
+        if: runner.os == 'Windows'
+        env:
+          CERTUM_EMAIL: ${{ secrets.CERTUM_EMAIL }}
+          CERTUM_OTP: ${{ secrets.CERTUM_OTP }}
+        run: |
+          ./packaging/sign_windows.ps1 -Paths build/desktop/Planstunde.dist
+          uv run --no-sync python -m zipfile -c build/release/${{ matrix.artifact }} build/desktop/Planstunde.dist
+      - name: Clear Certum signing session
+        if: always() && runner.os == 'Windows'
+        run: |
+          $session = Join-Path $env:RUNNER_TEMP 'planstunde-windows-signing'
+          if (Test-Path -LiteralPath $session) { Remove-Item -LiteralPath $session -Recurse -Force }
+      - name: Sign, notarize and staple the macOS disk image
+        if: runner.os == 'macOS'
+        env:
+          MACOS_CERT_P12_BASE64: ${{ secrets.MACOS_CERT_P12_BASE64 }}
+          MACOS_CERT_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          uv run --no-sync python packaging/apple_signing.py macos build/desktop/Planstunde.app build/release/${{ matrix.artifact }}
+      - name: Package Linux standalone archive
+        if: runner.os == 'Linux'
+        run: |
+          XZ_OPT=-T2 tar -cJf build/release/${{ matrix.artifact }} -C build/desktop Planstunde.dist
+      - name: Generate the release checksum
+        run: uv run --no-sync python packaging/release_artifact.py build/release/${{ matrix.artifact }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ matrix.artifact }}
+          path: build/release/${{ matrix.artifact }}*
+          if-no-files-found: error
+          compression-level: 0
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ matrix.artifact }}
+          path: build/downloaded
+      - name: Verify the downloaded checksum
+        run: uv run --no-sync python packaging/release_artifact.py --verify build/downloaded/${{ matrix.artifact }}
+      - name: Verify downloaded Windows Authenticode signatures
+        if: runner.os == 'Windows'
+        run: |
+          uv run --no-sync python -m zipfile -e build/downloaded/${{ matrix.artifact }} build/downloaded/windows
+          ./packaging/sign_windows.ps1 -VerifyOnly -Paths build/downloaded/windows/Planstunde.dist
+      - name: Verify downloaded macOS signatures and notarization
+        if: runner.os == 'macOS'
+        run: uv run --no-sync python packaging/apple_signing.py verify-macos build/downloaded/${{ matrix.artifact }}
+      - name: Check downloaded Linux archive contents
+        if: runner.os == 'Linux'
+        run: |
+          tar -tJf build/downloaded/${{ matrix.artifact }} > "$RUNNER_TEMP/planstunde-linux-list"
+          grep -Fx 'Planstunde.dist/main.bin' "$RUNNER_TEMP/planstunde-linux-list"
+
+  ios:
+    name: iOS (ARM64)
+    if: inputs.include_ios
+    runs-on: macos-15
+    environment: signing
+    timeout-minutes: 60
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/build-ios
+      - name: Sign the iOS app and package the provisioned IPA
+        env:
+          IOS_CERT_P12_BASE64: ${{ secrets.IOS_CERT_P12_BASE64 || secrets.IOS_CERT_12_BASE64 }}
+          IOS_CERT_PASSWORD: ${{ secrets.IOS_CERT_PASSWORD }}
+          IOS_PROVISION_PROFILE_BASE64: ${{ secrets.IOS_PROVISION_PROFILE_BASE64 }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          mkdir -p build/release
+          uv run --no-sync python packaging/apple_signing.py ios \
+            "$RUNNER_TEMP/planstunde-ios/Planstunde-ios-arm64-resign-staging/Payload/Planstunde.app" \
+            build/release/Planstunde-ios-arm64.ipa
+          uv run --no-sync python packaging/release_artifact.py build/release/Planstunde-ios-arm64.ipa
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: Planstunde-ios-arm64.ipa
+          path: build/release/Planstunde-ios-arm64.ipa*
+          if-no-files-found: error
+          compression-level: 0
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: Planstunde-ios-arm64.ipa
+          path: build/downloaded
+      - name: Verify the downloaded signed iOS IPA
+        run: |
+          uv run --no-sync python packaging/release_artifact.py --verify build/downloaded/Planstunde-ios-arm64.ipa
+          uv run --no-sync python packaging/apple_signing.py verify-ios build/downloaded/Planstunde-ios-arm64.ipa
