@@ -61,6 +61,13 @@ index 0a2be3e..cc205a2 100644
  
          Log.v("Python", "Device: " + android.os.Build.DEVICE);
          Log.v("Python", "Model: " + android.os.Build.MODEL);
+@@ -197,5 +192,6 @@ public class PythonActivity extends QtActivity {
+     @Override
+     protected void onActivityResult(int requestCode, int resultCode, Intent intent) {
++        super.onActivityResult(requestCode, resultCode, intent);
+         if (this.activityResultListeners == null) return;
+         this.onResume();
+         synchronized (this.activityResultListeners) {
 diff --git a/pythonforandroid/bootstraps/qt/build/templates/AndroidManifest.tmpl.xml b/pythonforandroid/bootstraps/qt/build/templates/AndroidManifest.tmpl.xml
 index 62c9390..1e15e67 100644
 --- a/pythonforandroid/bootstraps/qt/build/templates/AndroidManifest.tmpl.xml
@@ -76,7 +83,7 @@ index 62c9390..1e15e67 100644
                      android:value="minimal" />
          </activity>
  
-+        <service android:name="org.unofficialall4schools.schulplan.MonitoringService"
++        <service android:name="me.echteralsfake.planstunde.MonitoringService"
 +                 android:exported="false"
 +                 android:foregroundServiceType="dataSync" />
 +

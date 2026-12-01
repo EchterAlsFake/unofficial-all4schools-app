@@ -33,7 +33,7 @@ def upcoming_changes(lessons: Iterable[Lesson], now: datetime) -> dict:
 class Notifier(Protocol):
     async def authorize(self) -> bool: ...
 
-    async def show(self, title: str, message: str, channel: str) -> bool: ...
+    async def show(self, title: str, message: str, channel: str, *, kind: str = "timetable") -> bool: ...
 
     def dismiss(self) -> None: ...
 
@@ -56,14 +56,16 @@ class AndroidNotifier:
         self._native.notices_request.argtypes = []
         self._native.notices_status.argtypes = []
         self._native.notices_show.argtypes = [c_char_p, c_char_p, c_char_p]
+        self._native.absence_notices_show.argtypes = [c_char_p, c_char_p, c_char_p]
         self._native.notices_dismiss.argtypes = []
         self._native.notices_dismiss.restype = None
 
     async def authorize(self) -> bool:
         return bool(self._native.notices_request()) and await _authorization(self._native.notices_status)
 
-    async def show(self, title: str, message: str, channel: str) -> bool:
-        return bool(self._native.notices_show(title.encode(), message.encode(), channel.encode()))
+    async def show(self, title: str, message: str, channel: str, *, kind: str = "timetable") -> bool:
+        show = self._native.absence_notices_show if kind == "absences" else self._native.notices_show
+        return bool(show(title.encode(), message.encode(), channel.encode()))
 
     def dismiss(self) -> None:
         self._native.notices_dismiss()
@@ -79,8 +81,8 @@ class IOSNotifier:
         self._native.request_notices()
         return await _authorization(self._native.notice_status)
 
-    async def show(self, title: str, message: str, channel: str) -> bool:
-        return self._native.show_notice(title, message)
+    async def show(self, title: str, message: str, channel: str, *, kind: str = "timetable") -> bool:
+        return self._native.show_notice(title, message, kind)
 
     def dismiss(self) -> None:
         self._native.dismiss_notices()
@@ -93,9 +95,9 @@ class LinuxNotifier:
     async def authorize(self) -> bool:
         return True
 
-    async def show(self, title: str, message: str, channel: str) -> bool:
+    async def show(self, title: str, message: str, channel: str, *, kind: str = "timetable") -> bool:
         result = await asyncio.to_thread(
-            subprocess.run, [self._executable, "--app-name=Schulplan", "--icon=appointment-new", "--", title, message],
+            subprocess.run, [self._executable, "--app-name=Planstunde", "--icon=appointment-new", "--", title, message],
             timeout=5, capture_output=True, check=False,
         )
         return result.returncode == 0
@@ -110,7 +112,7 @@ def system_tray(app):
     if not QSystemTrayIcon.isSystemTrayAvailable():
         raise OSError("The system tray is unavailable")
     icon = QSystemTrayIcon(app.style().standardIcon(QStyle.StandardPixmap.SP_MessageBoxInformation), app)
-    icon.setToolTip("Schulplan")
+    icon.setToolTip("Planstunde")
     return icon
 
 
@@ -123,7 +125,7 @@ class TrayNotifier:
     async def authorize(self) -> bool:
         return True
 
-    async def show(self, title: str, message: str, channel: str) -> bool:
+    async def show(self, title: str, message: str, channel: str, *, kind: str = "timetable") -> bool:
         self.tray.show()
         self.tray.showMessage(title, message)
         return True

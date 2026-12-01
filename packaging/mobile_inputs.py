@@ -8,6 +8,7 @@ from pathlib import Path
 import shutil
 import sys
 from tempfile import TemporaryDirectory
+import tomllib
 from zipfile import ZipFile
 
 from patch_qtasyncio import EnvironmentInfo, build_changes, verify_sources
@@ -19,13 +20,18 @@ QML_FILES = ",".join(
 )
 
 
-def verify_asset(file: Path, manifest: Path) -> None:
+def sha256(file: Path) -> str:
+    with file.open("rb") as handle:
+        return hashlib.file_digest(handle, "sha256").hexdigest()
+
+
+def verify_asset(file: Path, manifest: Path) -> str:
     hashes = {name.strip(): digest for digest, name in
               (line.split(maxsplit=1) for line in manifest.read_text().splitlines() if line.strip())}
-    with file.open("rb") as handle:
-        actual = hashlib.file_digest(handle, "sha256").hexdigest()
+    actual = sha256(file)
     if actual != hashes.get(file.name):
         raise SystemExit(f"Checksum missing or incorrect for {file.name}")
+    return actual
 
 
 def stage_app(app: Path) -> None:
@@ -34,10 +40,21 @@ def stage_app(app: Path) -> None:
     shutil.copyfile(ROOT / "pyproject.toml", app / "pyproject.toml")
     shutil.copyfile(ROOT / "LICENSE", app / "LICENSE")
     shutil.copyfile(ROOT / "README.md", app / "README.md")
-    source = app / "src" / "all4schools"
+    package = Path("src/all4schools")
+    source = app / package
     if source.exists():
         shutil.rmtree(source)
-    shutil.copytree(ROOT / "src" / "all4schools", source, ignore=shutil.ignore_patterns("__pycache__"))
+    config = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    for name in config["tool"]["pyside6-project"]["files"]:
+        path = Path(name)
+        if not path.is_relative_to(package):
+            continue
+        original = (ROOT / path).resolve()
+        if not original.is_relative_to((ROOT / package).resolve()):
+            raise SystemExit(f"App file is outside the runtime source tree: {path}")
+        target = app / path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(original, target)
 
 
 def patch_wheel(wheel: Path, target: Path, *, include: set[str] | None = None) -> None:

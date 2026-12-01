@@ -19,9 +19,15 @@ BOOTSTRAP_MODULES = ("Core", "Gui", "Network", "OpenGL", "Qml", "Quick", "QuickC
 ANDROID_ABIS = {"aarch64": "arm64-v8a", "x86_64": "x86_64"}
 QML_IMPORT = re.compile(r"^\s*import\s+([A-Za-z][\w.]*)\b", re.MULTILINE)
 QML_DEPENDENCY = re.compile(r"^\s*(?:depends|(?:default )?import)\s+([A-Za-z][\w.]*)\b", re.MULTILINE)
+# Android uses Basic for the app and for generic Qt Quick dialog controls.
+OTHER_STYLES = frozenset({"+Fusion", "+Imagine", "+Material", "+Universal", "+FluentWinUI3"})
 
 
-def qml_files(wheel: ZipFile, names: set[PurePosixPath], source: Iterable[Path]) -> set[PurePosixPath]:
+def qml_imports(source: Iterable[Path]) -> frozenset[str]:
+    return frozenset(name for path in source for name in QML_IMPORT.findall(path.read_text(encoding="utf-8")))
+
+
+def qml_files(wheel: ZipFile, names: set[PurePosixPath], imports: frozenset[str]) -> set[PurePosixPath]:
     modules = {}
     for member in names:
         if member.name == "qmldir" and member.is_relative_to(QML):
@@ -34,10 +40,11 @@ def qml_files(wheel: ZipFile, names: set[PurePosixPath], source: Iterable[Path])
         if member.is_relative_to(QML) and member.suffix != ".qmltypes":
             for parent in member.parents:
                 if parent in module_dirs:
-                    if "designer" not in member.relative_to(parent).parts:
+                    parts = member.relative_to(parent).parts
+                    if "designer" not in parts and OTHER_STYLES.isdisjoint(parts):
                         grouped[parent].add(member)
                     break
-    pending = {name for path in source for name in QML_IMPORT.findall(path.read_text())}
+    pending = set(imports)
     seen = set()
     keep = set()
     while pending:
@@ -78,11 +85,11 @@ def library_closure(
     return libraries
 
 
-def select_android_wheel(wheel: ZipFile, qt_sources: Iterable[Path], ndk: Path, abi: str) -> set[str]:
+def select_android_wheel(wheel: ZipFile, imports: frozenset[str], ndk: Path, abi: str) -> set[str]:
     names = {PurePosixPath(info.filename) for info in wheel.infolist() if not info.is_dir()}
     qt_libraries = {member.name: member for member in names
                     if member.parent == QT_LIBRARIES and member.suffix == ".so"}
-    keep = qml_files(wheel, names, qt_sources)
+    keep = qml_files(wheel, names, imports)
     keep.update(PYSIDE / f"{module}.abi3.so" for module in PYTHON_BINDINGS)
     keep.update(PYSIDE / library for library in ("libpyside6.abi3.so", "libpyside6qml.abi3.so"))
     keep.update(QT_LIBRARIES / f"libQt6{module}_{abi}.so" for module in BOOTSTRAP_MODULES)

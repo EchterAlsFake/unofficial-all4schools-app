@@ -1,11 +1,12 @@
 import asyncio
+from dataclasses import replace
 from datetime import datetime, time, timedelta
 
 from PySide6.QtCore import QSettings
 
 from all4schools.app import AppState, SCHOOL_TZ
 from all4schools.notifications import upcoming_changes
-from all4schools.student import DemoProvider, Lesson
+from all4schools.student import Absence, AbsenceOverview, DemoProvider, Lesson
 
 
 def test_upcoming_changes_ignore_past_and_prefer_cancellation():
@@ -33,7 +34,7 @@ async def test_alerts_need_permission_and_a_live_session_and_only_show_new_chang
         async def authorize(self):
             return self.allowed
 
-        async def show(self, title, body, channel):
+        async def show(self, title, body, channel, *, kind="timetable"):
             self.sent.append((title, body, channel))
             return True
 
@@ -148,4 +149,76 @@ async def test_background_monitor_stops_when_its_service_or_portal_session_ends(
     school.expired = True
     await state._load_week(school, datetime.now(SCHOOL_TZ).date())
     assert not monitor.active and not state.hasProvider
+    await state.close()
+
+
+async def test_absence_notifications_are_private_and_follow_actual_changes(tmp_path):
+    class Notifier:
+        def __init__(self):
+            self.sent = []
+
+        async def authorize(self):
+            return True
+
+        async def show(self, title, body, channel, *, kind="timetable"):
+            self.sent.append((title, body, channel, kind))
+            return True
+
+        def dismiss(self):
+            pass
+
+    class School:
+        semester_id = 1
+        rows = ()
+        timetable_calls = 0
+
+        async def timetable(self, week):
+            self.timetable_calls += 1
+            return ()
+
+        async def absences(self, day):
+            return AbsenceOverview((), (), self.rows, self.semester_id)
+
+        async def absences_in_range(self, first, last):
+            return self.rows
+
+    notifier = Notifier()
+    school = School()
+    state = AppState(DemoProvider(), QSettings(str(tmp_path / "settings.ini"), QSettings.Format.IniFormat),
+                     notifier=notifier)
+    state.setAbsenceNotificationsEnabled(True)
+    await state._tasks["notification-permission"]
+    assert state.absenceNotificationsEnabled and not state.notificationsEnabled
+    assert not state._active("lesson-alerts")
+
+    start = datetime.now(SCHOOL_TZ)
+    record = Absence(1, start, start + timedelta(minutes=45), "Private course name", 0)
+    existing = replace(record, id=2)
+    school.rows = (existing,)
+    state._set_provider(school)
+    await state._fetch_absences(school, automatic=True)
+    assert not notifier.sent and school.timetable_calls == 0
+
+    school.rows = (existing, record)
+    await state._fetch_absences(school, automatic=True)
+    await state._fetch_absences(school, automatic=True)
+    school.rows = (existing, replace(record, status=1))
+    await state._fetch_absences(school, automatic=True)
+    school.rows = (existing,)
+    await state._fetch_absences(school, automatic=True)
+    assert [entry[0] for entry in notifier.sent] == [
+        "Neue Fehlzeit erfasst", "Fehlzeit entschuldigt", "Fehlzeit entfernt",
+    ]
+    assert all(entry[3] == "absences" for entry in notifier.sent)
+    assert "Private" not in str(notifier.sent)
+    assert state.absenceLists["semester"][0]["subject"] == "Private course name"
+
+    school.semester_id = 2
+    school.rows = ()
+    await state._fetch_absences(school, automatic=True)
+    assert len(notifier.sent) == 3
+    state.setAbsenceNotificationsEnabled(False)
+    assert not state._active("lesson-alerts")
+    state._set_provider(None)
+    assert state.absenceLists == {} and state._absence_notice is None
     await state.close()

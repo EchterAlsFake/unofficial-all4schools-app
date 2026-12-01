@@ -25,11 +25,11 @@ JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM *instance, void *reserved)
     JNIEnv *env;
     if ((*instance)->GetEnv(instance, (void **)&env, JNI_VERSION_1_6) != JNI_OK)
         return JNI_ERR;
-    jclass local = (*env)->FindClass(env, "org/unofficialall4schools/schulplan/NativeVault");
+    jclass local = (*env)->FindClass(env, "me/echteralsfake/planstunde/NativeVault");
     if (local == NULL)
         return JNI_ERR;
     vault = (*env)->NewGlobalRef(env, local);
-    jclass notices = (*env)->FindClass(env, "org/unofficialall4schools/schulplan/NativeNotifications");
+    jclass notices = (*env)->FindClass(env, "me/echteralsfake/planstunde/NativeNotifications");
     if (notices == NULL)
         return JNI_ERR;
     notifications = (*env)->NewGlobalRef(env, notices);
@@ -138,6 +138,11 @@ int notices_show(const char *title, const char *body, const char *label)
     return notice_text("show", title, body, label);
 }
 
+int absence_notices_show(const char *title, const char *body, const char *label)
+{
+    return notice_text("showAbsence", title, body, label);
+}
+
 void notices_dismiss(void)
 {
     notice_action("dismiss");
@@ -201,7 +206,7 @@ int vault_begin(int enroll, const char *data, int size, const char *title,
     return close_environment(env, attached) && ready ? id : 0;
 }
 
-JNIEXPORT void JNICALL Java_org_unofficialall4schools_schulplan_NativeVault_complete(
+JNIEXPORT void JNICALL Java_me_echteralsfake_planstunde_NativeVault_complete(
     JNIEnv *env, jclass owner, jint id, jint status, jbyteArray data)
 {
     pthread_mutex_lock(&result_lock);

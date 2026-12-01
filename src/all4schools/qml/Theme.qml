@@ -21,6 +21,22 @@ QtObject {
     }
 
     readonly property var primary: primaryColors(accentChoice)
+    readonly property string defaultSubjectColor: qsTr("Standard")
+    readonly property var subjectColors: [
+        { value: "red", title: qsTr("Rot"), ink: dark ? "#ff9ca7" : "#ad293c" },
+        { value: "orange", title: qsTr("Orange"), ink: dark ? "#ffa66b" : "#9c420d" },
+        { value: "gold", title: qsTr("Gold"), ink: dark ? "#eaca54" : "#775d00" },
+        { value: "green", title: qsTr("Grün"), ink: dark ? "#a4d77d" : "#2b6b32" },
+        { value: "teal", title: qsTr("Petrol"), ink: dark ? "#68d8c6" : "#006b66" },
+        { value: "blue", title: qsTr("Blau"), ink: dark ? "#87b7fc" : "#255ca6" },
+        { value: "purple", title: qsTr("Violett"), ink: dark ? "#c5a6fa" : "#623aae" },
+        { value: "pink", title: qsTr("Rosa"), ink: dark ? "#f1a0d4" : "#a13577" }
+    ]
+
+    function subjectColor(choice: string): var {
+        return subjectColors.find(color => color.value === choice)
+            || { value: "", title: defaultSubjectColor, ink: "transparent" }
+    }
 
     readonly property color paper: highContrast ? (dark ? "#000000" : "#ffffff")
                                                : (dark ? "#15171b" : "#f6f7f9")

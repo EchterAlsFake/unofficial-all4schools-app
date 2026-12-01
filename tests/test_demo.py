@@ -6,7 +6,7 @@ from PySide6.QtAsyncio import QAsyncioEventLoop
 from PySide6.QtCore import QMetaObject, QObject, QSettings, Qt, QTimer
 from PySide6.QtGui import QGuiApplication
 
-from all4schools import app as client
+from all4schools import APP_DOMAIN, APP_NAME, BUNDLE_ID, ORGANIZATION_NAME, __version__, app as client
 from all4schools.app import AppState, run_gui
 from all4schools.schools import LEGACY_PORTAL
 from all4schools.student import DemoProvider
@@ -14,6 +14,45 @@ from all4schools.student import DemoProvider
 
 def settings_at(tmp_path: Path) -> QSettings:
     return QSettings(str(tmp_path / "state.ini"), QSettings.Format.IniFormat)
+
+
+def test_desktop_rename_keeps_settings_and_encrypted_vault(tmp_path, monkeypatch):
+    app = QGuiApplication.instance() or QGuiApplication([])
+    setters = (app.setApplicationName, app.setApplicationDisplayName, app.setApplicationVersion,
+               app.setOrganizationName, app.setOrganizationDomain, app.setDesktopFileName)
+    original = (app.applicationName(), app.applicationDisplayName(), app.applicationVersion(),
+                app.organizationName(), app.organizationDomain(), app.desktopFileName())
+    settings = settings_at(tmp_path)
+    legacy = QSettings(str(tmp_path / "legacy.ini"), QSettings.Format.IniFormat)
+    legacy.setValue("appearance/language", "en")
+    legacy.setValue("appearance/theme", "light")
+    settings.setValue("appearance/theme", "dark")
+    legacy_vault = tmp_path / "Schulplan" / "credentials" / "school-account.vault"
+    legacy_vault.parent.mkdir(parents=True)
+    legacy_vault.write_bytes(b"synthetic encrypted file")
+    monkeypatch.setattr(client, "QSettings", lambda *args: legacy if args else settings)
+    monkeypatch.setattr(client.QStandardPaths, "writableLocation",
+                        lambda _location: str(tmp_path / app.applicationName()))
+    try:
+        migrated, path = client.application_storage(app)
+        assert (app.applicationName(), app.applicationDisplayName(), app.applicationVersion(),
+                app.organizationName(), app.organizationDomain(), app.desktopFileName()) == (
+                    APP_NAME, APP_NAME, __version__, ORGANIZATION_NAME, APP_DOMAIN, BUNDLE_ID,
+                )
+        assert migrated.value("appearance/language") == "en"
+        assert migrated.value("appearance/theme") == "dark"
+        assert path == legacy_vault
+        assert path.read_bytes() == b"synthetic encrypted file"
+
+        migrated.remove("appearance/language")
+        path.unlink()
+        migrated, path = client.application_storage(app)
+        assert not migrated.contains("appearance/language")
+        assert path == tmp_path / APP_NAME / "credentials" / "school-account.vault"
+        assert not path.exists()
+    finally:
+        for setter, value in zip(setters, original):
+            setter(value)
 
 
 async def test_demo_data_and_week_navigation(tmp_path):
@@ -81,7 +120,7 @@ def test_qml_runs_on_patched_qt_loop(tmp_path):
 
     def exercise_window():
         window, = app.topLevelWindows()
-        assert window.title() == "Schulplan"
+        assert window.title() == "Planstunde"
         window.setWidth(330)
         window.setProperty("page", 1)
         window.setWidth(1000)

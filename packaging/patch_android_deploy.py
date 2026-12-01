@@ -362,8 +362,12 @@ def patch_buildozer_source(source: str) -> str:
             '        if java:\n'
             '            permissions += ", android.permission.USE_BIOMETRIC, android.permission.USE_FINGERPRINT"\n'
             '            self.set_value("app", "android.add_src", java)\n'
-            '            self.set_value("app", "android.entrypoint", "org.unofficialall4schools.schulplan.SchulplanActivity")',
+            '            self.set_value("app", "android.entrypoint", f"{pkg_domain}.{pkg_name}.PlanstundeActivity")',
         )
+    source = source.replace(
+        'self.set_value("app", "android.entrypoint", "org.unofficialall4schools.schulplan.SchulplanActivity")',
+        'self.set_value("app", "android.entrypoint", f"{pkg_domain}.{pkg_name}.PlanstundeActivity")',
+    )
     if "POST_NOTIFICATIONS" not in source:
         source = replace_once(
             source,

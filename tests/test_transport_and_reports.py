@@ -4,6 +4,7 @@ import sqlite3
 
 import pytest
 
+from all4schools import __version__
 from all4schools.diagnostics import DiagnosticClient
 from all4schools.transport import DirectTransport, RequestRejected
 from server.diagnostics import application
@@ -52,7 +53,8 @@ async def test_transport_refuses_redirects_and_constrains_host(monkeypatch):
 async def test_report_client_payload_and_receiver_counts_only(tmp_path, monkeypatch):
     database = tmp_path / "counts.sqlite3"
     monkeypatch.setenv("SCHULPLAN_DIAGNOSTICS_DB", str(database))
-    client = DiagnosticClient("https://reports.example.test/diagnostics", "0.1.0", "linux")
+    monkeypatch.delenv("SCHULPLAN_REPORT_VERSIONS", raising=False)
+    client = DiagnosticClient("https://reports.example.test/diagnostics", __version__, "linux")
     statuses = []
 
     async def receive_request(payload, *, query=b""):
@@ -73,7 +75,7 @@ async def test_report_client_payload_and_receiver_counts_only(tmp_path, monkeypa
 
     async def post(url, payload):
         assert url == "https://reports.example.test/diagnostics"
-        assert payload == {"code": "demo_load_failed", "version": "0.1.0", "platform": "linux"}
+        assert payload == {"code": "demo_load_failed", "version": __version__, "platform": "linux"}
         await receive_request(payload)
         await receive_request(payload)
         await receive_request({**payload, "student": "someone"})
@@ -85,5 +87,5 @@ async def test_report_client_payload_and_receiver_counts_only(tmp_path, monkeypa
     assert statuses == [204, 204, 400, 400, 400]
     with sqlite3.connect(database) as db:
         assert db.execute("select * from diagnostic_counts").fetchall() == [
-            ("demo_load_failed", "0.1.0", "linux", 2)
+            ("demo_load_failed", __version__, "linux", 2)
         ]

@@ -32,6 +32,19 @@ Canvas {
             ctx.moveTo(9, 12); ctx.lineTo(15, 12)
             ctx.moveTo(9, 16); ctx.lineTo(13, 16)
             break
+        case "absences":
+            ctx.roundedRect(4, 5, 16, 16, 2, 2)
+            ctx.roundedRect(8, 3, 8, 4, 1, 1)
+            ctx.moveTo(8, 12); ctx.lineTo(16, 12)
+            ctx.moveTo(8, 16); ctx.lineTo(13, 16)
+            break
+        case "lab":
+            ctx.moveTo(9, 3); ctx.lineTo(15, 3)
+            ctx.moveTo(10, 3); ctx.lineTo(10, 9); ctx.lineTo(4.5, 18)
+            ctx.quadraticCurveTo(3.5, 21, 6, 21); ctx.lineTo(18, 21)
+            ctx.quadraticCurveTo(20.5, 21, 19.5, 18); ctx.lineTo(14, 9); ctx.lineTo(14, 3)
+            ctx.moveTo(7.5, 14); ctx.lineTo(16.5, 14)
+            break
         case "account":
             ctx.arc(12, 8, 3.5, 0, Math.PI * 2)
             ctx.moveTo(5, 20); ctx.bezierCurveTo(5, 12, 19, 12, 19, 20)

@@ -1,4 +1,4 @@
-package org.unofficialall4schools.schulplan;
+package me.echteralsfake.planstunde;
 
 import android.app.Activity;
 import android.os.Build;
@@ -69,7 +69,7 @@ final class DisplayOutline {
             if (stream != null) {
                 destination.failWrite(stream);
             }
-            Log.w("Schulplan", "Could not publish display geometry");
+            Log.w("Planstunde", "Could not publish display geometry");
         }
     }
 }

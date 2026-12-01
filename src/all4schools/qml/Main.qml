@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Controls.Basic
+import QtQuick.Dialogs as NativeDialogs
 import QtQuick.Layouts
 
 ApplicationWindow {
@@ -10,23 +11,33 @@ ApplicationWindow {
     property int page: 0
     readonly property QtObject appearance: backend.appearance
     readonly property bool showingTimetable: backend.hasProvider && page === 0
+    readonly property bool showingAbsences: backend.absencesAvailable && page === 3
+    readonly property bool showingSchemaLab: backend.schemaLabAvailable && page === 4
     readonly property bool railLayout: width >= 760 && height >= 360
     readonly property bool twoColumnSettings: railLayout && width >= 1000
     readonly property int pageInset: railLayout ? 28 : 16
     readonly property real textScale: Math.max(1, font.pixelSize > 0 ? font.pixelSize / 12 : font.pointSize / 9)
-    readonly property bool compactLargeText: !railLayout && width < 500 && textScale >= 1.4
+    readonly property bool compactNavigation: !railLayout
+        && (width < 500 && textScale >= 1.4 || width < 410 && destinations.length > 3)
     readonly property string biometricTitle: backend.biometricMethod === "faceID" ? qsTr("Face ID")
         : backend.biometricMethod === "touchID" ? qsTr("Touch ID") : qsTr("Biometrisches Entsperren")
     readonly property string biometricAction: backend.biometricMethod === "faceID" ? qsTr("Mit Face ID entsperren")
         : backend.biometricMethod === "touchID" ? qsTr("Mit Touch ID entsperren") : qsTr("Biometrisch entsperren")
     readonly property string biometricSetupAction: backend.biometricMethod === "faceID" ? qsTr("Mit Face ID schützen")
         : backend.biometricMethod === "touchID" ? qsTr("Mit Touch ID schützen") : qsTr("Mit Biometrie schützen")
-    readonly property var destinations: !backend.hasProvider
-        ? [{page: 0, title: qsTr("Schulkonto"), icon: "account"}, {page: 2, title: qsTr("Einstellungen"), icon: "settings"}]
-        : backend.demoMode
-        ? [{page: 0, title: qsTr("Stundenplan"), icon: "calendar"}, {page: 1, title: qsTr("Noten"), icon: "grades"},
-           {page: 2, title: qsTr("Einstellungen"), icon: "settings"}]
-        : [{page: 0, title: qsTr("Stundenplan"), icon: "calendar"}, {page: 2, title: qsTr("Einstellungen"), icon: "settings"}]
+    readonly property var destinations: {
+        const pages = [backend.hasProvider
+            ? {page: 0, title: qsTr("Stundenplan"), icon: "calendar"}
+            : {page: 0, title: qsTr("Schulkonto"), icon: "account"}]
+        if (backend.absencesAvailable)
+            pages.push({page: 3, title: qsTr("Fehlzeiten"), icon: "absences"})
+        if (backend.schemaLabAvailable)
+            pages.push({page: 4, title: qsTr("Labor"), icon: "lab"})
+        if (backend.demoMode)
+            pages.push({page: 1, title: qsTr("Noten"), icon: "grades"})
+        pages.push({page: 2, title: qsTr("Einstellungen"), icon: "settings"})
+        return pages
+    }
 
     Theme {
         id: theme
@@ -40,7 +51,7 @@ ApplicationWindow {
     height: 780
     minimumWidth: 320
     visible: true
-    title: qsTr("Schulplan")
+    title: qsTr("Planstunde")
     onClosing: function(event) {
         if (window.backend.hideForMonitoring())
             event.accepted = false
@@ -115,6 +126,19 @@ ApplicationWindow {
         wrapMode: Text.WordWrap
     }
 
+    component SchemaStatus: Body {
+        id: schemaStatus
+        required property string action
+        Layout.fillWidth: true
+        visible: schemaLab.lastAction === action && text.length > 0
+        color: schemaLab.report.error ? theme.cancelledInk : theme.ink
+        text: schemaLab.report.status
+        onTextChanged: {
+            if (window.showingSchemaLab && schemaLab.lastAction === action && schemaStatus.text.length > 0)
+                Accessible.announce(schemaStatus.text, Accessible.Polite)
+        }
+    }
+
     component LoginField: TextField {
         id: field
         implicitHeight: Math.max(48, Math.round(48 * window.textScale))
@@ -134,7 +158,21 @@ ApplicationWindow {
 
     Connections {
         target: window.backend
-        function onAccountChanged() { window.page = 0 }
+        function onAccountChanged() {
+            window.page = 0
+            absencePage.period = "semester"
+            absencePage.statusFilter = -1
+            absenceFrom.clear()
+            absenceUntil.clear()
+            schemaLab.selection = ""
+            schemaLab.showDeletion = false
+            schemaLab.lastAction = "collect"
+            schemaReceipt.clear()
+        }
+        function onSettingsTransferChanged() {
+            if (window.backend.settingsImportReady && !window.backend.settingsTransferBusy && !settingsImportDialog.visible)
+                settingsImportDialog.open()
+        }
     }
 
     component ChoiceButton: AppButton {
@@ -143,12 +181,24 @@ ApplicationWindow {
         Accessible.checked: active
     }
 
+    component SubjectSwatch: Rectangle {
+        required property string choice
+        Layout.preferredWidth: 14
+        Layout.preferredHeight: 14
+        radius: 5
+        color: theme.subjectColor(choice).ink
+        border.color: theme.line
+        border.width: choice ? 0 : 1
+        Accessible.ignored: true
+    }
+
     component DestinationButton: AppButton {
         id: destination
         required property var modelData
-        objectName: modelData.page === 2 ? "settingsTab" : modelData.page === 0 ? "homeTab" : "gradesTab"
+        objectName: modelData.page === 2 ? "settingsTab" : modelData.page === 0 ? "homeTab"
+            : modelData.page === 3 ? "absencesTab" : modelData.page === 4 ? "schemaLabTab" : "gradesTab"
         Layout.fillWidth: true
-        Layout.preferredWidth: window.compactLargeText && active ? 196 : 48
+        Layout.preferredWidth: window.compactNavigation && active ? 196 : 48
         Layout.minimumWidth: 48
         implicitHeight: Math.max(window.railLayout ? 48 : 56, implicitContentHeight + 10)
         horizontalPadding: window.railLayout ? 10 : 4
@@ -160,7 +210,7 @@ ApplicationWindow {
         Accessible.selectable: true
         Accessible.selected: active
         ToolTip.text: text
-        ToolTip.visible: window.compactLargeText && !active && hovered
+        ToolTip.visible: window.compactNavigation && !active && hovered
         onClicked: window.page = modelData.page
         contentItem: GridLayout {
             columns: window.railLayout ? 2 : 1
@@ -172,7 +222,7 @@ ApplicationWindow {
                 Layout.alignment: Qt.AlignHCenter
             }
             Text {
-                visible: !window.compactLargeText || destination.active
+                visible: !window.compactNavigation || destination.active
                 Layout.fillWidth: true
                 text: destination.text
                 color: theme.ink
@@ -293,6 +343,8 @@ ApplicationWindow {
 
     component AppScroll: ScrollView {
         id: viewport
+        readonly property real widthBesideScrollBar: availableWidth
+            - (effectiveScrollBarWidth > 0 ? effectiveScrollBarWidth + 4 : 0)
         clip: true
         contentWidth: availableWidth
         ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
@@ -302,6 +354,14 @@ ApplicationWindow {
         function scrollToTop() {
             contentItem.cancelFlick()
             contentItem.contentY = contentItem.originY
+        }
+
+        function reveal(item) {
+            const top = item.mapToItem(contentItem.contentItem, 0, 0).y
+            if (top < contentItem.contentY)
+                contentItem.contentY = top
+            else if (top + item.height > contentItem.contentY + contentItem.height)
+                contentItem.contentY = top + item.height - contentItem.height
         }
 
         Binding {
@@ -383,6 +443,294 @@ ApplicationWindow {
         onShowingChanged: {
             if (showing)
                 toolbar.Accessible.announce(qsTr("Netzwerk aktiv"), Accessible.Polite)
+        }
+    }
+
+    NativeDialogs.FileDialog {
+        id: settingsExportPicker
+        objectName: "settingsExportPicker"
+        title: qsTr("Einstellungen exportieren")
+        fileMode: NativeDialogs.FileDialog.SaveFile
+        nameFilters: [qsTr("JSON-Dateien (*.json)")]
+        // Keep the exact document URL granted by mobile file pickers.
+        defaultSuffix: Qt.platform.os === "android" || Qt.platform.os === "ios" ? "" : "json"
+        onAccepted: window.backend.exportSettings(selectedFile)
+    }
+
+    NativeDialogs.FileDialog {
+        id: settingsImportPicker
+        objectName: "settingsImportPicker"
+        title: qsTr("Einstellungen importieren")
+        fileMode: NativeDialogs.FileDialog.OpenFile
+        nameFilters: Qt.platform.os === "android" || Qt.platform.os === "ios"
+            ? [] : [qsTr("JSON-Dateien (*.json)"), qsTr("Alle Dateien (*)")]
+        onAccepted: window.backend.readSettingsImport(selectedFile)
+    }
+
+    Dialog {
+        id: settingsImportDialog
+        objectName: "settingsImportDialog"
+        parent: Overlay.overlay
+        anchors.centerIn: parent
+        width: Math.min(parent.width - 32, 420)
+        modal: true
+        closePolicy: Popup.CloseOnEscape
+        padding: 16
+        title: qsTr("Einstellungen übernehmen?")
+
+        background: Rectangle {
+            radius: 14
+            color: theme.card
+            border.color: theme.line
+        }
+        header: Heading {
+            text: settingsImportDialog.title
+            font.pixelSize: Math.round(18 * window.textScale)
+            padding: 16
+            bottomPadding: 0
+        }
+        contentItem: ColumnLayout {
+            Body {
+                Layout.fillWidth: true
+                text: qsTr("Diese Datei ersetzt Sprache, Darstellung, Barrierefreiheit und Fachfarben auf diesem Gerät.")
+            }
+        }
+        footer: Item {
+            implicitHeight: settingsImportActions.implicitHeight + 16
+            RowLayout {
+                id: settingsImportActions
+                anchors.fill: parent
+                anchors.leftMargin: 16
+                anchors.rightMargin: 16
+                anchors.bottomMargin: 16
+                spacing: 8
+                AppButton {
+                    id: cancelSettingsImport
+                    objectName: "cancelSettingsImport"
+                    Layout.fillWidth: true
+                    text: qsTr("Abbrechen")
+                    onClicked: settingsImportDialog.reject()
+                }
+                AppButton {
+                    objectName: "confirmSettingsImport"
+                    Layout.fillWidth: true
+                    primary: true
+                    text: qsTr("Übernehmen")
+                    onClicked: settingsImportDialog.accept()
+                }
+            }
+        }
+        onOpened: cancelSettingsImport.forceActiveFocus()
+        onAccepted: window.backend.applySettingsImport()
+        onClosed: {
+            if (window.backend.settingsImportReady)
+                window.backend.discardSettingsImport()
+            if (importSettingsAction.visible)
+                importSettingsAction.forceActiveFocus()
+        }
+    }
+
+    Dialog {
+        id: subjectColorsDialog
+        objectName: "subjectColorsDialog"
+        parent: Overlay.overlay
+        anchors.centerIn: parent
+        width: Math.min(parent.width - 32, 420)
+        height: Math.min(implicitHeight, parent.height - 24)
+        modal: true
+        padding: 16
+        closePolicy: Popup.CloseOnEscape
+
+        property string subject: ""
+        readonly property var options: window.backend.subjectOptions
+        readonly property var selection: options.find(option => option.subject === subject)
+        title: selection ? qsTr("Farbe für %1").arg(selection.name) : qsTr("Fachfarben")
+
+        function focusChoice(choice, viewport) {
+            choice.forceActiveFocus()
+            focusReveal.choice = choice
+            focusReveal.viewport = viewport
+            focusReveal.restart()
+        }
+
+        Timer {
+            id: focusReveal
+            interval: 16 // Let the dialog lay out the newly visible page before scrolling it.
+            property Item choice
+            property Item viewport
+            onTriggered: {
+                if (choice?.activeFocus)
+                    viewport.reveal(choice)
+            }
+        }
+
+        function showSubjects() {
+            const index = options.findIndex(option => option.subject === subject)
+            subject = ""
+            const row = subjectRows.itemAt(index)
+            if (row)
+                focusChoice(row, subjectScroll)
+            else
+                subjectDialogAction.forceActiveFocus()
+        }
+
+        onOpened: {
+            subjectScroll.scrollToTop()
+            subjectDialogAction.forceActiveFocus()
+        }
+        onClosed: {
+            subject = ""
+            if (subjectColorsSetting.visible)
+                subjectColorsSetting.forceActiveFocus()
+        }
+        Connections {
+            target: window.backend
+            function onAccountChanged() {
+                if (!window.backend.hasProvider)
+                    subjectColorsDialog.close()
+            }
+        }
+
+        background: Rectangle {
+            radius: 14
+            color: theme.card
+            border.color: theme.line
+        }
+        header: Heading {
+            text: subjectColorsDialog.title
+            textFormat: Text.PlainText
+            font.pixelSize: Math.round(18 * window.textScale)
+            padding: 16
+            bottomPadding: 0
+        }
+        contentItem: Item {
+            implicitHeight: subjectColorsDialog.selection ? paletteOptions.implicitHeight : subjectOptions.implicitHeight
+
+            AppScroll {
+                id: subjectScroll
+                anchors.fill: parent
+                visible: !subjectColorsDialog.selection
+                ColumnLayout {
+                    id: subjectOptions
+                    width: subjectScroll.widthBesideScrollBar
+                    spacing: 6
+                    Body {
+                        Layout.fillWidth: true
+                        visible: subjectColorsDialog.options.length === 0
+                        text: window.backend.timetableBusy ? qsTr("Stundenplan wird geladen …")
+                            : qsTr("Wähle im Stundenplan eine Woche mit Unterricht.")
+                    }
+                    Repeater {
+                        id: subjectRows
+                        model: subjectColorsDialog.options
+                        delegate: AppButton {
+                            id: subjectOption
+                            required property var modelData
+                            objectName: "subjectColor-" + modelData.subject
+                            Layout.fillWidth: true
+                            text: modelData.name
+                            Accessible.description: theme.subjectColor(modelData.color).title
+                            onActiveFocusChanged: {
+                                if (activeFocus)
+                                    subjectScroll.reveal(subjectOption)
+                            }
+                            onClicked: {
+                                subjectColorsDialog.subject = modelData.subject
+                                paletteScroll.scrollToTop()
+                                const index = theme.subjectColors.findIndex(color => color.value === modelData.color)
+                                subjectColorsDialog.focusChoice(colorChoices.itemAt(Math.max(0, index)), paletteScroll)
+                            }
+                            contentItem: RowLayout {
+                                spacing: 10
+                                SubjectSwatch { choice: subjectOption.modelData.color }
+                                ColumnLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 2
+                                    Label {
+                                        Layout.fillWidth: true
+                                        text: subjectOption.text
+                                        textFormat: Text.PlainText
+                                        wrapMode: Text.Wrap
+                                        color: theme.ink
+                                        font: subjectOption.font
+                                        Accessible.ignored: true
+                                    }
+                                    Body {
+                                        Layout.fillWidth: true
+                                        text: theme.subjectColor(subjectOption.modelData.color).title
+                                        Accessible.ignored: true
+                                    }
+                                }
+                                Glyph { name: "next"; ink: theme.muted }
+                            }
+                        }
+                    }
+                }
+            }
+
+            AppScroll {
+                id: paletteScroll
+                anchors.fill: parent
+                visible: !!subjectColorsDialog.selection
+                GridLayout {
+                    id: paletteOptions
+                    width: paletteScroll.widthBesideScrollBar
+                    columns: window.textScale >= 1.4 && width < 360 ? 1 : 2
+                    columnSpacing: 8
+                    rowSpacing: 8
+                    Repeater {
+                        id: colorChoices
+                        model: theme.subjectColors.concat([theme.subjectColor("")])
+                        delegate: ChoiceButton {
+                            id: colorChoice
+                            required property var modelData
+                            objectName: "subjectSwatch-" + (modelData.value || "default")
+                            Layout.fillWidth: true
+                            Layout.columnSpan: modelData.value ? 1 : paletteOptions.columns
+                            text: modelData.title
+                            active: subjectColorsDialog.selection?.color === modelData.value
+                            onActiveFocusChanged: {
+                                if (activeFocus)
+                                    paletteScroll.reveal(colorChoice)
+                            }
+                            onClicked: {
+                                window.backend.setSubjectColor(subjectColorsDialog.subject, modelData.value)
+                                subjectColorsDialog.showSubjects()
+                            }
+                            contentItem: RowLayout {
+                                spacing: 8
+                                SubjectSwatch { choice: colorChoice.modelData.value }
+                                Label {
+                                    Layout.fillWidth: true
+                                    text: colorChoice.text
+                                    color: theme.ink
+                                    font: colorChoice.font
+                                    wrapMode: Text.Wrap
+                                    Accessible.ignored: true
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        footer: Item {
+            implicitHeight: subjectDialogAction.implicitHeight + 16
+            AppButton {
+                id: subjectDialogAction
+                anchors.right: parent.right
+                anchors.rightMargin: 16
+                anchors.bottom: parent.bottom
+                anchors.bottomMargin: 16
+                width: Math.min(implicitWidth, parent.width - 32)
+                text: subjectColorsDialog.selection ? qsTr("Zurück zu den Fächern") : qsTr("Fertig")
+                onClicked: {
+                    if (subjectColorsDialog.selection)
+                        subjectColorsDialog.showSubjects()
+                    else
+                        subjectColorsDialog.close()
+                }
+            }
         }
     }
 
@@ -591,7 +939,9 @@ ApplicationWindow {
                 Layout.fillWidth: true
                 text: window.page === 2 ? qsTr("Einstellungen")
                       : window.page === 1 ? qsTr("Noten")
-                      : window.showingTimetable ? qsTr("Stundenplan") : qsTr("Schulplan")
+                      : window.showingSchemaLab ? qsTr("API-Labor")
+                      : window.showingAbsences ? qsTr("Fehlzeiten")
+                      : window.showingTimetable ? qsTr("Stundenplan") : qsTr("Planstunde")
                 color: theme.ink
                 font.pixelSize: Math.round(20 * window.textScale)
                 font.weight: Font.DemiBold
@@ -608,11 +958,17 @@ ApplicationWindow {
             }
             AppButton {
                 Layout.rightMargin: 10
-                visible: window.showingTimetable && !window.backend.demoMode
+                visible: !window.backend.demoMode && (window.showingTimetable
+                    || window.showingAbsences && absencePage.period !== "range")
                 text: qsTr("Aktualisieren")
                 quiet: true
-                enabled: !window.backend.timetableBusy
-                onClicked: window.backend.load()
+                enabled: window.showingAbsences ? !window.backend.absencesBusy : !window.backend.timetableBusy
+                onClicked: {
+                    if (window.showingAbsences)
+                        window.backend.loadAbsences()
+                    else
+                        window.backend.load()
+                }
             }
         }
     }
@@ -995,14 +1351,14 @@ ApplicationWindow {
                                             color: theme.divider
                                         }
 
-                                    Rectangle {
-                                        visible: lesson.status.length > 0
-                                        anchors.fill: parent
-                                        anchors.margins: 3
-                                        radius: 7
-                                        color: lesson.modelData.cancelled ? theme.cancelledSurface : theme.changedSurface
-                                        border.color: theme.highContrast ? lesson.statusInk : "transparent"
-                                    }
+                                        Rectangle {
+                                            visible: lesson.status.length > 0
+                                            anchors.fill: parent
+                                            anchors.margins: 3
+                                            radius: 7
+                                            color: lesson.modelData.cancelled ? theme.cancelledSurface : theme.changedSurface
+                                            border.color: theme.highContrast ? lesson.statusInk : "transparent"
+                                        }
 
                                         RowLayout {
                                             id: lessonRow
@@ -1025,6 +1381,15 @@ ApplicationWindow {
                                                     font.weight: Font.DemiBold
                                                 }
                                                 Body { text: lesson.modelData.ends; font.pixelSize: Math.round(13 * window.textScale) }
+                                            }
+
+                                            Rectangle {
+                                                objectName: "lessonSubjectColor"
+                                                Layout.preferredWidth: 4
+                                                Layout.fillHeight: true
+                                                radius: 2
+                                                color: theme.subjectColor(lesson.modelData.color).ink
+                                                Accessible.ignored: true
                                             }
 
                                             ColumnLayout {
@@ -1100,7 +1465,8 @@ ApplicationWindow {
             }
 
             ColumnLayout {
-                width: Math.min(scroll.availableWidth - 2 * window.pageInset, window.twoColumnSettings ? 980 : 720)
+                width: Math.min(scroll.availableWidth - 2 * window.pageInset,
+                                window.twoColumnSettings && !window.showingSchemaLab ? 980 : 720)
                 x: (scroll.availableWidth - width) / 2
                 spacing: 12
 
@@ -1283,6 +1649,17 @@ ApplicationWindow {
                             Accessible.name: placeholderText
                             maximumLength: 160
                         }
+                        AppButton {
+                            objectName: "manualSchool"
+                            Layout.fillWidth: true
+                            visible: !schoolPicker.manual
+                            text: qsTr("Portaladresse manuell eingeben")
+                            onClicked: {
+                                schoolPicker.manual = true
+                                scroll.scrollToTop()
+                                schoolUrl.forceActiveFocus()
+                            }
+                        }
                         Repeater {
                             model: schoolPicker.matches
                             SchoolChoice {
@@ -1298,17 +1675,6 @@ ApplicationWindow {
                             Layout.fillWidth: true
                             visible: !schoolPicker.manual && schoolPicker.matches.length === 0
                             text: qsTr("Keine Schule gefunden.")
-                        }
-                        AppButton {
-                            objectName: "manualSchool"
-                            Layout.fillWidth: true
-                            visible: !schoolPicker.manual
-                            text: qsTr("Portaladresse manuell eingeben")
-                            onClicked: {
-                                schoolPicker.manual = true
-                                scroll.scrollToTop()
-                                schoolUrl.forceActiveFocus()
-                            }
                         }
                         Body {
                             Layout.fillWidth: true
@@ -1627,6 +1993,660 @@ ApplicationWindow {
                 DemoError {}
 
                 ColumnLayout {
+                    id: absencePage
+                    objectName: "absencesPage"
+                    visible: window.showingAbsences
+                    Layout.fillWidth: true
+                    Layout.topMargin: 8
+                    spacing: 12
+                    property string period: "semester"
+                    property int statusFilter: -1
+                    property bool rangeApplied: false
+                    readonly property bool customRange: period === "range"
+                    readonly property bool validRange: window.backend.validAbsenceRange(absenceFrom.text, absenceUntil.text)
+                    readonly property var records: customRange && !rangeApplied
+                        ? null : window.backend.absenceLists[period]
+                    readonly property var visibleRecords: (records || []).filter(
+                        entry => statusFilter === -1 || entry.status === statusFilter)
+                    readonly property string error: customRange && !rangeApplied ? ""
+                        : window.backend.absenceErrors[customRange ? "range" : "overview"] || ""
+                    readonly property var summary: window.backend.absenceSummary
+                    readonly property var summaryTotals: records && !error ? summary.periods?.[period] : null
+                    readonly property var statuses: [
+                        {value: -1, title: qsTr("Alle")},
+                        {value: 0, title: qsTr("Offen")},
+                        {value: 1, title: qsTr("Entschuldigt")},
+                        {value: 2, title: qsTr("Unentschuldigt")}
+                    ]
+
+                    function statusTitle(status: int): string {
+                        return statuses.find(entry => entry.value >= 0 && entry.value === status)?.title
+                            || qsTr("Unbekannter Status")
+                    }
+
+                    function statusCount(status: int): int {
+                        const entries = records || []
+                        return status === -1 ? entries.length : entries.filter(entry => entry.status === status).length
+                    }
+
+                    function lessonQuantity(count: int): string {
+                        return (count === 1 ? qsTr("%1 Fehlstunde") : qsTr("%1 Fehlstunden")).arg(count)
+                    }
+
+                    function dayTotal(total: var): string {
+                        if (total.days === 0 && total.lessons > 0)
+                            return lessonQuantity(total.lessons)
+                        const days = (total.days === 1 ? qsTr("%1 Tag") : qsTr("%1 Tage")).arg(total.days)
+                        return total.lessons > 0 ? qsTr("%1 und %2").arg(days).arg(lessonQuantity(total.lessons)) : days
+                    }
+
+                    function applyRange() {
+                        if (!validRange || window.backend.absencesBusy)
+                            return
+                        Qt.inputMethod.hide()
+                        rangeApplied = true
+                        window.backend.loadAbsencesInRange(absenceFrom.text, absenceUntil.text)
+                    }
+
+                    onVisibleChanged: {
+                        if (visible && !customRange)
+                            window.backend.loadAbsences()
+                    }
+
+                    SettingsGroup {
+                        title: qsTr("Zeitraum")
+                        GridLayout {
+                            Layout.fillWidth: true
+                            columns: window.textScale >= 1.4 && width < 380 ? 1 : width < 440 ? 2 : 4
+                            columnSpacing: 6
+                            rowSpacing: 6
+                            Repeater {
+                                model: [{value: "day", title: qsTr("Heute")},
+                                        {value: "week", title: qsTr("Diese Woche")},
+                                        {value: "semester", title: qsTr("Semester")},
+                                        {value: "range", title: qsTr("Eigener Zeitraum")}]
+                                delegate: ChoiceButton {
+                                    required property var modelData
+                                    objectName: "absencePeriod-" + modelData.value
+                                    Layout.fillWidth: true
+                                    text: modelData.title
+                                    active: absencePage.period === modelData.value
+                                    onClicked: absencePage.period = modelData.value
+                                }
+                            }
+                        }
+                        GridLayout {
+                            visible: absencePage.customRange
+                            Layout.fillWidth: true
+                            Layout.topMargin: 10
+                            columns: width < 290 || window.textScale >= 1.4 && width < 420 ? 1 : 2
+                            columnSpacing: 8
+                            rowSpacing: 8
+                            ColumnLayout {
+                                Layout.fillWidth: true
+                                Layout.preferredWidth: 1
+                                spacing: 4
+                                Body { text: qsTr("Von"); Accessible.labelFor: absenceFrom }
+                                LoginField {
+                                    id: absenceFrom
+                                    objectName: "absenceFrom"
+                                    Layout.fillWidth: true
+                                    placeholderText: qsTr("JJJJ-MM-TT")
+                                    Accessible.name: qsTr("Startdatum")
+                                    Accessible.description: placeholderText
+                                    maximumLength: 10
+                                    inputMethodHints: Qt.ImhDate | Qt.ImhNoPredictiveText
+                                    onTextChanged: absencePage.rangeApplied = false
+                                    onAccepted: absenceUntil.forceActiveFocus()
+                                }
+                            }
+                            ColumnLayout {
+                                Layout.fillWidth: true
+                                Layout.preferredWidth: 1
+                                spacing: 4
+                                Body { text: qsTr("Bis"); Accessible.labelFor: absenceUntil }
+                                LoginField {
+                                    id: absenceUntil
+                                    objectName: "absenceUntil"
+                                    Layout.fillWidth: true
+                                    placeholderText: qsTr("JJJJ-MM-TT")
+                                    Accessible.name: qsTr("Enddatum")
+                                    Accessible.description: placeholderText
+                                    maximumLength: 10
+                                    inputMethodHints: Qt.ImhDate | Qt.ImhNoPredictiveText
+                                    onTextChanged: absencePage.rangeApplied = false
+                                    onAccepted: absencePage.applyRange()
+                                }
+                            }
+                        }
+                        Body {
+                            Layout.fillWidth: true
+                            Layout.topMargin: 6
+                            visible: absencePage.customRange && !absencePage.validRange
+                                && absenceFrom.text.length > 0 && absenceUntil.text.length > 0
+                            color: theme.cancelledInk
+                            text: qsTr("Prüfe das Datumsformat und die Reihenfolge der Daten.")
+                        }
+                        AppButton {
+                            objectName: "applyAbsenceRange"
+                            Layout.topMargin: 8
+                            Layout.fillWidth: true
+                            visible: absencePage.customRange
+                            primary: true
+                            enabled: absencePage.validRange && !window.backend.absencesBusy
+                            text: qsTr("Anzeigen")
+                            onClicked: absencePage.applyRange()
+                        }
+                        AppButton {
+                            objectName: "absenceSchoolYear"
+                            Layout.fillWidth: true
+                            Layout.topMargin: 8
+                            visible: absencePage.customRange && absencePage.summary.schoolYear?.length === 2
+                            enabled: !window.backend.absencesBusy
+                            text: qsTr("Ganzes Schuljahr anzeigen")
+                            onClicked: {
+                                const year = absencePage.summary.schoolYear
+                                absenceFrom.text = year[0]
+                                absenceUntil.text = year[1]
+                                absencePage.applyRange()
+                            }
+                        }
+                    }
+
+                    SettingsGroup {
+                        objectName: "absenceDaySummary"
+                        visible: !!absencePage.summaryTotals
+                        title: qsTr("Fehltage")
+
+                        Heading {
+                            objectName: "absenceDayTotal"
+                            Layout.fillWidth: true
+                            Accessible.role: Accessible.StaticText
+                            text: absencePage.summaryTotals ? absencePage.dayTotal(absencePage.summaryTotals["-1"]) : ""
+                        }
+                        Body {
+                            Layout.fillWidth: true
+                            text: qsTr("Ein Fehltag entspricht %1.").arg(
+                                absencePage.lessonQuantity(absencePage.summary.lessonsPerDay ?? 0))
+                        }
+                        SettingDivider { Layout.topMargin: 4; Layout.bottomMargin: 4 }
+                        GridLayout {
+                            Layout.fillWidth: true
+                            columns: width >= 480 && window.textScale < 1.4 ? 3 : 1
+                            columnSpacing: 12
+                            rowSpacing: 6
+                            Repeater {
+                                model: absencePage.statuses.slice(1)
+                                delegate: Body {
+                                    required property var modelData
+                                    Layout.fillWidth: true
+                                    Layout.preferredWidth: 1
+                                    text: absencePage.summaryTotals ? qsTr("%1 · %2").arg(modelData.title)
+                                        .arg(absencePage.dayTotal(absencePage.summaryTotals[String(modelData.value)])) : ""
+                                }
+                            }
+                        }
+                        Body {
+                            Layout.fillWidth: true
+                            readonly property var pending: absencePage.summaryTotals?.["0"]
+                            visible: !!pending && (pending.days > 0 || pending.lessons > 0)
+                                && absencePage.summary.pendingAs >= 1
+                            text: absencePage.summary.pendingAs === 1 ? qsTr("Offene Fehlstunden zählen auch als entschuldigt.")
+                                : qsTr("Offene Fehlstunden zählen auch als unentschuldigt.")
+                        }
+                        Body {
+                            Layout.fillWidth: true
+                            visible: absencePage.summary.filteredSubjects === true
+                            text: qsTr("Die Schule zählt hier nur ausgewählte Fächer.")
+                        }
+                    }
+
+                    SettingsGroup {
+                        title: qsTr("Status")
+                        visible: !!absencePage.records
+                        GridLayout {
+                            Layout.fillWidth: true
+                            columns: window.textScale >= 1.4 && width < 380 ? 1 : width < 520 ? 2 : 4
+                            columnSpacing: 6
+                            rowSpacing: 6
+                            Repeater {
+                                model: absencePage.statuses
+                                delegate: ChoiceButton {
+                                    required property var modelData
+                                    objectName: "absenceStatus-" + modelData.value
+                                    Layout.fillWidth: true
+                                    text: qsTr("%1 (%2)").arg(modelData.title).arg(absencePage.statusCount(modelData.value))
+                                    active: absencePage.statusFilter === modelData.value
+                                    onClicked: absencePage.statusFilter = modelData.value
+                                }
+                            }
+                        }
+                    }
+
+                    Body {
+                        Layout.fillWidth: true
+                        visible: window.backend.absencesBusy || absencePage.error.length > 0
+                            || !!absencePage.records && absencePage.visibleRecords.length === 0
+                        text: window.backend.absencesBusy ? qsTr("Fehlzeiten werden geladen …")
+                            : absencePage.error || (absencePage.records?.length ? qsTr("Keine Einträge mit diesem Status.")
+                            : qsTr("Keine Fehlzeiten in diesem Zeitraum."))
+                        color: absencePage.error ? theme.cancelledInk : theme.muted
+                    }
+                    AppButton {
+                        visible: !window.backend.absencesBusy && absencePage.error.length > 0
+                        text: qsTr("Erneut laden")
+                        onClicked: {
+                            if (absencePage.customRange)
+                                absencePage.applyRange()
+                            else
+                                window.backend.loadAbsences()
+                        }
+                    }
+
+                    Rectangle {
+                        visible: absencePage.visibleRecords.length > 0
+                        Layout.fillWidth: true
+                        implicitHeight: absenceRows.implicitHeight + 2
+                        color: theme.card
+                        radius: 10
+                        border.color: theme.divider
+                        ColumnLayout {
+                            id: absenceRows
+                            anchors.fill: parent
+                            anchors.margins: 1
+                            spacing: 0
+                            Repeater {
+                                model: absencePage.visibleRecords
+                                delegate: ColumnLayout {
+                                    id: absenceRow
+                                    required property var modelData
+                                    required property int index
+                                    objectName: "absenceRow"
+                                    Layout.fillWidth: true
+                                    spacing: 0
+                                    readonly property string status: absencePage.statusTitle(modelData.status)
+                                    readonly property string delay: modelData.delay
+                                        ? qsTr("%1 Min. verspätet").arg(modelData.delay) : ""
+                                    SettingDivider { visible: absenceRow.index > 0; Layout.leftMargin: 12; Layout.rightMargin: 12 }
+                                    ColumnLayout {
+                                        Layout.fillWidth: true
+                                        Layout.margins: 12
+                                        spacing: 4
+                                        Accessible.role: Accessible.Grouping
+                                        Accessible.name: absenceRow.modelData.subject
+                                        Accessible.description: [absenceRow.status, absenceRow.modelData.day,
+                                            absenceRow.modelData.time, absenceRow.delay].filter(value => value).join(". ")
+                                        GridLayout {
+                                            Layout.fillWidth: true
+                                            columns: window.textScale >= 1.4 && width < 420 ? 1 : 2
+                                            columnSpacing: 8
+                                            rowSpacing: 4
+                                            Label {
+                                                Layout.fillWidth: true
+                                                text: absenceRow.modelData.subject
+                                                textFormat: Text.PlainText
+                                                wrapMode: Text.Wrap
+                                                color: theme.ink
+                                                font.pixelSize: Math.round(16 * window.textScale)
+                                                font.weight: Font.DemiBold
+                                            }
+                                            Body {
+                                                text: absenceRow.status
+                                                color: [theme.changedInk, theme.successInk, theme.cancelledInk][absenceRow.modelData.status] || theme.muted
+                                                font.weight: Font.DemiBold
+                                            }
+                                        }
+                                        Body {
+                                            Layout.fillWidth: true
+                                            text: absenceRow.modelData.day + " · " + absenceRow.modelData.time
+                                        }
+                                        Body {
+                                            Layout.fillWidth: true
+                                            visible: absenceRow.delay.length > 0
+                                            text: absenceRow.delay
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                ColumnLayout {
+                    id: schemaLab
+                    objectName: "schemaLabPage"
+                    visible: window.showingSchemaLab
+                    Layout.fillWidth: true
+                    Layout.topMargin: 8
+                    spacing: 16
+                    property string selection: ""
+                    property bool showDeletion: false
+                    property string lastAction: "collect"
+                    readonly property var report: window.backend.schemaReport
+                    readonly property string preview: report.preview
+                    readonly property string recipient: window.backend.schemaReportDestination
+                    readonly property int finishedRequests: report.requests.filter(
+                        request => request.status !== "waiting" && request.status !== "running").length
+                    onPreviewChanged: reviewed.checked = false
+
+                    function requestStatus(request: var): string {
+                        switch (request.status) {
+                        case "running": return qsTr("Läuft …")
+                        case "received": return qsTr("Antwort erhalten")
+                        case "cached": return qsTr("Aus der Sitzung übernommen")
+                        case "skipped": return qsTr("Übersprungen")
+                        case "failed": return request.http ? qsTr("Fehler (HTTP %1)").arg(request.http) : qsTr("Fehlgeschlagen")
+                        default: return qsTr("Wartet")
+                        }
+                    }
+
+                    Body {
+                        Layout.fillWidth: true
+                        text: qsTr("Experimentell · Für Fortgeschrittene")
+                    }
+                    SettingsGroup {
+                        title: qsTr("Warum gibt es das Labor?")
+                        Body {
+                            Layout.fillWidth: true
+                            Layout.margins: 4
+                            text: qsTr("Schulen schalten in All4Schools unterschiedliche Funktionen frei. Das Schulkonto, mit dem Planstunde entwickelt wird, bietet zum Beispiel keine Notenansicht. Deshalb können wir diese Ansicht dort nicht ausprobieren.")
+                        }
+                        Body {
+                            Layout.fillWidth: true
+                            Layout.margins: 4
+                            text: qsTr("Wenn dein Konto neben Stundenplan, Vertretungen und Fehlzeiten auch Noten oder andere hier aufgeführte Funktionen bietet, kannst du bei der Entwicklung helfen. Ein Bericht zeigt uns, welche Datenformate dein Portal verwendet.")
+                        }
+                    }
+                    Rectangle {
+                        Layout.fillWidth: true
+                        implicitHeight: disclosure.implicitHeight + 24
+                        radius: 12
+                        color: theme.changedSurface
+                        border.color: theme.changedInk
+                        border.width: theme.highContrast ? 2 : 1
+                        ColumnLayout {
+                            id: disclosure
+                            anchors.fill: parent
+                            anchors.margins: 12
+                            spacing: 6
+                            Body {
+                                objectName: "schemaPrivacyWarning"
+                                Layout.fillWidth: true
+                                color: theme.changedInk
+                                font.weight: Font.DemiBold
+                                text: qsTr("Ein Bericht kann private Details verraten.")
+                            }
+                            Body {
+                                Layout.fillWidth: true
+                                color: theme.ink
+                                text: qsTr("Auch ohne Werte können die gewählte Funktion, vorhandene Felder und ihre Typen Rückschlüsse auf dein Konto oder deine Schule zulassen. Prüfe den Bericht, bevor du ihn teilst.")
+                            }
+                        }
+                    }
+                    SettingsGroup {
+                        title: qsTr("Was passiert beim Test?")
+                        Body {
+                            Layout.fillWidth: true
+                            Layout.margins: 4
+                            text: qsTr("1. Du wählst eine Funktion. Planstunde zeigt die geplanten API-Anfragen und liest die Daten erst, wenn du den Test startest. Dafür nutzt es deine bestehende Anmeldung beim Schulportal.")
+                        }
+                        Body {
+                            Layout.fillWidth: true
+                            Layout.margins: 4
+                            text: qsTr("2. Auf deinem Gerät ersetzt Planstunde die Inhalte bekannter Felder durch Typen wie Text, Zahl oder Ja/Nein. So können wir ein passendes Datenmodell bauen und mit erfundenen Beispielen testen.")
+                        }
+                        Body {
+                            Layout.fillWidth: true
+                            Layout.margins: 4
+                            text: schemaLab.recipient.length > 0
+                                ? qsTr("3. Du prüfst die Vorschau und entscheidest selbst, ob du den Bericht sendest.")
+                                : qsTr("3. Du kannst die Vorschau prüfen. In diesem Build bleibt der Bericht auf deinem Gerät.")
+                        }
+                    }
+                    SettingsGroup {
+                        title: qsTr("Funktion zum Testen auswählen")
+                        Body {
+                            Layout.fillWidth: true
+                            Layout.margins: 4
+                            text: qsTr("Zum Ausprobieren kannst du deinen aktuellen Wochenplan oder deine Fehlzeiten abrufen.")
+                        }
+                        GridLayout {
+                            Layout.fillWidth: true
+                            Layout.topMargin: 8
+                            columns: width < 330 || window.textScale >= 1.4 && width < 520 ? 1 : 2
+                            columnSpacing: 8
+                            rowSpacing: 6
+                            Repeater {
+                                model: [{key: "timetable", label: qsTr("Stunden- und Vertretungsplan")},
+                                        {key: "absences", label: qsTr("Fehlzeitenübersicht")},
+                                        {key: "replacement-notices", label: qsTr("Vertretungshinweise")},
+                                        {key: "final-grades", label: qsTr("Eigene Endnoten")}]
+                                delegate: ChoiceButton {
+                                    required property var modelData
+                                    objectName: "schemaEndpoint-" + modelData.key
+                                    Layout.fillWidth: true
+                                    enabled: !schemaLab.report.busy
+                                    text: modelData.label
+                                    active: schemaLab.selection === modelData.key
+                                    onClicked: {
+                                        if (!active && window.backend.selectSchemaReport(modelData.key))
+                                            schemaLab.selection = modelData.key
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    SettingsGroup {
+                        objectName: "schemaRequests"
+                        visible: schemaLab.report.requests.length > 0
+                        title: qsTr("Anfragen an dein Schulportal")
+                        Body {
+                            Layout.fillWidth: true
+                            Layout.margins: 4
+                            text: qsTr("%1 von %2 Schritten abgeschlossen").arg(schemaLab.finishedRequests).arg(schemaLab.report.requests.length)
+                        }
+                        Repeater {
+                            model: schemaLab.report.requests
+                            delegate: ColumnLayout {
+                                required property var modelData
+                                required property int index
+                                objectName: "schemaRequest-" + index
+                                spacing: 4
+                                Layout.fillWidth: true
+                                SettingDivider {}
+                                Body {
+                                    objectName: "schemaRequestPath-" + index
+                                    Layout.fillWidth: true
+                                    Layout.leftMargin: 4
+                                    Layout.rightMargin: 4
+                                    color: theme.ink
+                                    font.family: "monospace"
+                                    wrapMode: Text.WrapAnywhere
+                                    text: modelData.signature
+                                }
+                                Body {
+                                    objectName: "schemaRequestStatus-" + index
+                                    Layout.fillWidth: true
+                                    Layout.leftMargin: 4
+                                    Layout.bottomMargin: 4
+                                    color: modelData.status === "failed" ? theme.cancelledInk
+                                         : modelData.status === "received" ? theme.successInk : theme.muted
+                                    text: schemaLab.requestStatus(modelData)
+                                }
+                            }
+                        }
+                        AppButton {
+                            objectName: "schemaPrepare"
+                            Layout.fillWidth: true
+                            Layout.topMargin: 8
+                            primary: schemaLab.preview.length === 0
+                            enabled: schemaLab.selection.length > 0 && !schemaLab.report.busy
+                            text: schemaLab.preview.length > 0 ? qsTr("Neue Vorschau erstellen") : qsTr("Vorschau erstellen")
+                            onClicked: {
+                                schemaLab.lastAction = "collect"
+                                window.backend.prepareSchemaReport(schemaLab.selection)
+                            }
+                        }
+                    }
+
+                    SchemaStatus { action: "collect" }
+
+                    SettingsGroup {
+                        visible: schemaLab.preview.length > 0
+                        title: qsTr("Berichtsvorschau")
+                        TextArea {
+                            objectName: "schemaPreview"
+                            Layout.fillWidth: true
+                            readOnly: true
+                            selectByMouse: true
+                            wrapMode: TextEdit.WrapAnywhere
+                            textFormat: TextEdit.PlainText
+                            font.family: "monospace"
+                            font.pixelSize: Math.round(13 * window.textScale)
+                            color: theme.ink
+                            text: schemaLab.preview
+                            Accessible.name: qsTr("Berichtsvorschau")
+                            background: Rectangle { radius: 8; color: theme.paper; border.color: theme.divider }
+                        }
+                        Body {
+                            Layout.fillWidth: true
+                            Layout.margins: 4
+                            Layout.topMargin: 10
+                            text: schemaLab.recipient.length > 0
+                                ? qsTr("Empfänger %1. Beim Senden erhält der Betreiber diesen Bericht und kann deine IP-Adresse sehen.").arg(schemaLab.recipient)
+                                : qsTr("In diesem Build ist kein Empfänger eingerichtet. Die Vorschau bleibt lokal.")
+                        }
+                        CheckBox {
+                            id: reviewed
+                            objectName: "schemaReviewConsent"
+                            Layout.fillWidth: true
+                            visible: schemaLab.recipient.length > 0 && !schemaLab.report.sent
+                            enabled: !schemaLab.report.busy
+                            implicitHeight: Math.max(48, implicitContentHeight + 12)
+                            text: qsTr("Ich habe den Bericht geprüft und möchte ihn senden.")
+                            font.pixelSize: Math.round(14 * window.textScale)
+                            contentItem: Label {
+                                leftPadding: reviewed.indicator.width + 12
+                                text: reviewed.text
+                                font: reviewed.font
+                                color: theme.ink
+                                wrapMode: Text.WordWrap
+                                verticalAlignment: Text.AlignVCenter
+                            }
+                        }
+                        GridLayout {
+                            Layout.fillWidth: true
+                            Layout.topMargin: 6
+                            columns: width < 480 || window.textScale >= 1.4 ? 1
+                                : schemaLab.recipient.length > 0 && !schemaLab.report.sent ? 3 : 2
+                            columnSpacing: 8
+                            rowSpacing: 6
+                            AppButton {
+                                objectName: "schemaSend"
+                                Layout.fillWidth: true
+                                Layout.preferredWidth: 1
+                                visible: schemaLab.recipient.length > 0 && !schemaLab.report.sent
+                                primary: true
+                                enabled: reviewed.checked && !schemaLab.report.busy
+                                text: qsTr("Bericht senden")
+                                onClicked: {
+                                    schemaLab.lastAction = "send"
+                                    window.backend.sendSchemaReport(reviewed.checked)
+                                }
+                            }
+                            AppButton {
+                                Layout.fillWidth: true
+                                Layout.preferredWidth: 1
+                                visible: schemaLab.recipient.length > 0
+                                enabled: !schemaLab.report.busy
+                                text: qsTr("Löschcode kopieren")
+                                onClicked: window.backend.copySchemaReceipt()
+                            }
+                            AppButton {
+                                Layout.fillWidth: true
+                                Layout.preferredWidth: 1
+                                enabled: !schemaLab.report.busy
+                                text: qsTr("Vorschau schließen")
+                                onClicked: window.backend.discardSchemaReport()
+                            }
+                        }
+                        SchemaStatus {
+                            Layout.margins: 4
+                            Layout.topMargin: 8
+                            action: "send"
+                        }
+                    }
+
+                    AppButton {
+                        Layout.fillWidth: true
+                        visible: schemaLab.recipient.length > 0 && !schemaLab.showDeletion
+                        text: qsTr("Gesendeten Bericht löschen")
+                        onClicked: {
+                            schemaLab.showDeletion = true
+                            schemaReceipt.forceActiveFocus()
+                            scroll.reveal(schemaReceipt)
+                        }
+                    }
+                    SettingsGroup {
+                        visible: schemaLab.recipient.length > 0 && schemaLab.showDeletion
+                        title: qsTr("Gesendeten Bericht löschen")
+                        Body {
+                            Layout.fillWidth: true
+                            text: qsTr("Gib den Löschcode aus deiner Berichtsvorschau ein.")
+                            Accessible.labelFor: schemaReceipt
+                        }
+                        LoginField {
+                            id: schemaReceipt
+                            Layout.fillWidth: true
+                            Layout.topMargin: 8
+                            enabled: !schemaLab.report.busy
+                            Accessible.name: qsTr("Löschcode")
+                            maximumLength: 32
+                            inputMethodHints: Qt.ImhNoPredictiveText | Qt.ImhSensitiveData
+                            validator: RegularExpressionValidator { regularExpression: /[0-9a-f]{32}/ }
+                        }
+                        AppButton {
+                            Layout.fillWidth: true
+                            Layout.topMargin: 8
+                            destructive: true
+                            enabled: schemaReceipt.acceptableInput && !schemaLab.report.busy
+                            text: qsTr("Bericht löschen")
+                            onClicked: {
+                                schemaLab.lastAction = "delete"
+                                window.backend.deleteSchemaReport(schemaReceipt.text)
+                            }
+                        }
+                        SchemaStatus {
+                            Layout.margins: 4
+                            Layout.topMargin: 8
+                            action: "delete"
+                        }
+                    }
+
+                    SettingsGroup {
+                        title: qsTr("Freiwillig direkt helfen")
+                        Body {
+                            Layout.fillWidth: true
+                            Layout.margins: 4
+                            text: qsTr("Für die Entwicklung hilft ein von deiner Schule freigegebenes Testkonto mit Beispieldaten am meisten. In einem privaten Gespräch kannst du auch erklären, welche Funktion dir fehlt. Kontakt ist völlig freiwillig. Behalte persönliche Zugangsdaten, Anmeldecodes und Schulunterlagen für dich.")
+                        }
+                        AppButton {
+                            Layout.fillWidth: true
+                            Layout.topMargin: 6
+                            text: "admin@echteralsfake.me"
+                            Accessible.name: qsTr("E-Mail an den Entwickler").concat(" · ", text)
+                            onClicked: Qt.openUrlExternally("mailto:admin@echteralsfake.me")
+                        }
+                        Body {
+                            Layout.fillWidth: true
+                            Layout.margins: 4
+                            text: qsTr("Discord · %1").arg("echteralsfake")
+                        }
+                    }
+                }
+
+                ColumnLayout {
                     visible: window.backend.demoMode && window.page === 1
                     Layout.fillWidth: true
                     Layout.topMargin: 8
@@ -1814,6 +2834,22 @@ ApplicationWindow {
                                     }
                                 }
                             }
+                            SettingDivider {
+                                visible: window.backend.hasProvider
+                                Layout.topMargin: 8
+                            }
+                            SettingAction {
+                                id: subjectColorsSetting
+                                objectName: "subjectColorsSetting"
+                                visible: window.backend.hasProvider
+                                text: qsTr("Fachfarben")
+                                trailingGlyph: "next"
+                                onActiveFocusChanged: {
+                                    if (activeFocus)
+                                        scroll.reveal(subjectColorsSetting)
+                                }
+                                onClicked: subjectColorsDialog.open()
+                            }
                         }
 
                         SettingsGroup {
@@ -1832,6 +2868,70 @@ ApplicationWindow {
                                 text: qsTr("Bewegung reduzieren")
                                 checked: window.appearance.reduceMotion
                                 onToggled: window.appearance.reduceMotion = checked
+                            }
+                        }
+                        SettingsGroup {
+                            title: qsTr("Einstellungen übertragen")
+                            Body {
+                                Layout.fillWidth: true
+                                Layout.leftMargin: 8
+                                Layout.rightMargin: 8
+                                Layout.bottomMargin: 6
+                                text: qsTr("Sichere Sprache, Darstellung, Barrierefreiheit und Fachfarben in einer Datei. Melde dich auf dem neuen Gerät separat mit deinem Schulkonto an.")
+                            }
+                            SettingAction {
+                                id: exportSettingsAction
+                                objectName: "exportSettingsAction"
+                                text: qsTr("Einstellungen exportieren")
+                                trailingGlyph: "next"
+                                enabled: !window.backend.settingsTransferBusy
+                                onClicked: {
+                                    settingsExportPicker.selectedFile = window.backend.settingsExportLocation
+                                    settingsExportPicker.open()
+                                }
+                                onActiveFocusChanged: {
+                                    if (activeFocus)
+                                        scroll.reveal(exportSettingsAction)
+                                }
+                            }
+                            SettingDivider {}
+                            SettingAction {
+                                id: importSettingsAction
+                                objectName: "importSettingsAction"
+                                text: qsTr("Einstellungen importieren")
+                                trailingGlyph: "next"
+                                enabled: !window.backend.settingsTransferBusy
+                                onClicked: settingsImportPicker.open()
+                                onActiveFocusChanged: {
+                                    if (activeFocus)
+                                        scroll.reveal(importSettingsAction)
+                                }
+                            }
+                            Body {
+                                id: transferFeedback
+                                Layout.fillWidth: true
+                                Layout.leftMargin: 8
+                                Layout.rightMargin: 8
+                                Layout.bottomMargin: 8
+                                visible: text.length > 0
+                                text: window.backend.settingsTransferBusy ? qsTr("Datei wird verarbeitet …")
+                                    : window.backend.settingsTransferStatus
+                                color: window.backend.settingsTransferError ? theme.cancelledInk : theme.muted
+                                onTextChanged: {
+                                    if (transferFeedback.text.length > 0) {
+                                        Accessible.announce(transferFeedback.text, Accessible.Polite)
+                                        if (!window.backend.settingsTransferBusy)
+                                            revealTransferFeedback.restart()
+                                    }
+                                }
+                                Timer {
+                                    id: revealTransferFeedback
+                                    interval: 16
+                                    onTriggered: {
+                                        if (transferFeedback.visible)
+                                            scroll.reveal(transferFeedback)
+                                    }
+                                }
                             }
                         }
                     }
@@ -1917,22 +3017,34 @@ ApplicationWindow {
                                     checked = Qt.binding(() => window.backend.notificationsEnabled)
                                 }
                             }
+                            SettingDivider {}
+                            PreferenceSwitch {
+                                objectName: "absenceNotifications"
+                                Layout.fillWidth: true
+                                text: qsTr("Fehlzeitenänderungen melden")
+                                enabled: !window.backend.notificationsBusy
+                                checked: window.backend.absenceNotificationsEnabled
+                                onToggled: {
+                                    window.backend.setAbsenceNotificationsEnabled(checked)
+                                    checked = Qt.binding(() => window.backend.absenceNotificationsEnabled)
+                                }
+                            }
                             Body {
                                 Layout.fillWidth: true
                                 Layout.leftMargin: 8
                                 Layout.rightMargin: 8
                                 Layout.bottomMargin: 6
                                 text: Qt.platform.os === "android" || Qt.platform.os === "ios"
-                                    ? qsTr("Prüft deinen Stundenplan alle 5 Minuten, solange die App geöffnet ist und du angemeldet bist.")
-                                    : qsTr("Prüft deinen Stundenplan alle 5 Minuten, solange Schulplan läuft und du angemeldet bist.")
+                                    ? qsTr("Prüft alle 5 Minuten auf ausgewählte Änderungen, solange die App geöffnet ist und du angemeldet bist.")
+                                    : qsTr("Prüft alle 5 Minuten auf ausgewählte Änderungen, solange Planstunde läuft und du angemeldet bist.")
                             }
                             SettingDivider {
-                                visible: window.backend.backgroundMonitoringAvailable && window.backend.notificationsEnabled
+                                visible: window.backend.backgroundMonitoringAvailable && window.backend.anyNotificationsEnabled
                             }
                             PreferenceSwitch {
                                 objectName: "backgroundMonitoring"
                                 Layout.fillWidth: true
-                                visible: window.backend.backgroundMonitoringAvailable && window.backend.notificationsEnabled
+                                visible: window.backend.backgroundMonitoringAvailable && window.backend.anyNotificationsEnabled
                                 enabled: window.backend.hasProvider && !window.backend.demoMode && !window.backend.backgroundMonitoringBusy
                                 text: qsTr("Im Hintergrund weiter prüfen")
                                 checked: window.backend.backgroundMonitoring
@@ -1946,12 +3058,12 @@ ApplicationWindow {
                                 Layout.leftMargin: 8
                                 Layout.rightMargin: 8
                                 Layout.bottomMargin: 6
-                                visible: window.backend.backgroundMonitoringAvailable && window.backend.notificationsEnabled
+                                visible: window.backend.backgroundMonitoringAvailable && window.backend.anyNotificationsEnabled
                                 text: !window.backend.hasProvider || window.backend.demoMode
                                     ? qsTr("Melde dich mit deinem Schulkonto an, um die Prüfung im Hintergrund zu starten.")
                                     : Qt.platform.os === "android"
-                                        ? qsTr("Ein dauerhafter Android-Hinweis zeigt die laufende Prüfung. Beende sie dort oder entferne Schulplan aus den zuletzt verwendeten Apps.")
-                                        : qsTr("Beim Schließen des Fensters bleibt Schulplan in der Systemleiste. Dort kannst du das Fenster öffnen oder die Prüfung beenden.")
+                                        ? qsTr("Ein dauerhafter Android-Hinweis zeigt die laufende Prüfung. Beende sie dort oder entferne Planstunde aus den zuletzt verwendeten Apps.")
+                                        : qsTr("Beim Schließen des Fensters bleibt Planstunde in der Systemleiste. Dort kannst du das Fenster öffnen oder die Prüfung beenden.")
                             }
                             SettingAction {
                                 objectName: "hideForMonitoring"

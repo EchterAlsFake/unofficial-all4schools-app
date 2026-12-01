@@ -13,7 +13,7 @@ from urllib.parse import quote
 from .transport import DirectTransport, https_origin
 
 
-_VERSION = re.compile(r"(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})")
+_VERSION = re.compile(r"(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})(?:\.(0|[1-9][0-9]{0,5}))?")
 _FILENAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}")
 _SHA256 = re.compile(r"[0-9a-f]{64}")
 MAX_METADATA = 32 * 1024
@@ -21,10 +21,11 @@ MAX_PACKAGE = 512 * 1024 * 1024
 PACKAGE_SUFFIXES = {"linux": {".appimage", ".deb", ".rpm"}, "windows": {".exe", ".msi"}, "macos": {".dmg", ".pkg"}}
 
 
-def version_key(version: str) -> tuple[int, ...]:
-    if not isinstance(version, str) or not _VERSION.fullmatch(version):
+def version_key(version: str) -> tuple[int, int, int]:
+    match = _VERSION.fullmatch(version) if isinstance(version, str) else None
+    if match is None:
         raise ValueError("Expected a numeric release version")
-    return tuple(map(int, version.split(".")))
+    return int(match[1]), int(match[2]), int(match[3] or 0)
 
 
 class InvalidRelease(ValueError):

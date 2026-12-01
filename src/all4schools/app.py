@@ -9,6 +9,7 @@ import json
 import os
 from pathlib import Path
 import platform
+import secrets
 import sys
 from urllib.parse import urlsplit
 
@@ -20,7 +21,7 @@ from PySide6.QtCore import (
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtQml import QQmlApplicationEngine
 
-from . import __version__
+from . import APP_DOMAIN, APP_NAME, BUNDLE_ID, ORGANIZATION_NAME, __version__
 from .background import BackgroundMonitor, DesktopMonitor, platform_monitor
 from .biometrics import BiometricError, BiometricVault, Prompt, Result, platform_biometrics
 from .diagnostics import DiagnosticClient, platform_name
@@ -32,16 +33,23 @@ from .portal import (
     PortalTimetable,
     SessionExpired,
     StudentAccessUnavailable,
+    api_url,
 )
-from .preferences import Appearance
+from .preferences import Appearance, UnsupportedSettingsVersion, read_settings_backup, write_settings_backup
 from .releases import PACKAGE_SUFFIXES, ReleaseClient, version_key
+from .schema_reports import (
+    ENDPOINTS, SCHEMA_VERSION, SchemaReportClient, SchemaReportProvider, report_requests, valid_receipt, valid_report,
+)
 from .schools import SCHOOLS, normalize_portal, portal_host, school_name
-from .student import DemoProvider, StudentProvider, TimetableProvider
+from .student import (
+    Absence, AbsenceOverview, AbsenceProvider, AbsenceSummaryProvider, AbsenceSummaryRules,
+    DemoProvider, StudentProvider, TimetableProvider,
+)
 from .transport import RequestRejected, network_observer
 from .vault import CredentialVault, VaultUnlockError, is_pin, unlock_secret_problem
 
 
-def release_services() -> tuple[ReleaseClient | None, DiagnosticClient | None]:
+def release_services() -> tuple[ReleaseClient | None, DiagnosticClient | None, SchemaReportClient | None]:
     configured = json.loads(Path(__file__).with_name("release_config.json").read_text())
     platform_id = platform_name()
     update_url = configured.get("update_url")
@@ -60,11 +68,13 @@ def release_services() -> tuple[ReleaseClient | None, DiagnosticClient | None]:
     if report_url and urlsplit(report_url).query:
         raise ValueError("The diagnostics URL must not contain a query")
     reports = DiagnosticClient(report_url, __version__, platform_id) if report_url else None
-    return updates, reports
+    schema_url = configured.get("schema_report_url")
+    return updates, reports, SchemaReportClient(schema_url) if schema_url else None
 
 
 class AppState(QObject):
     timetableChanged = Signal()
+    absencesChanged = Signal()
     gradesChanged = Signal()
     servicesChanged = Signal()
     demoErrorChanged = Signal()
@@ -72,6 +82,8 @@ class AppState(QObject):
     loginChanged = Signal()
     networkChanged = Signal()
     notificationsChanged = Signal()
+    settingsTransferChanged = Signal()
+    schemaReportChanged = Signal()
 
     def __init__(
         self,
@@ -85,6 +97,7 @@ class AppState(QObject):
         biometrics: BiometricVault | None = None,
         notifier: Notifier | None = None,
         monitor: BackgroundMonitor | None = None,
+        schema_reports: SchemaReportClient | None = None,
     ) -> None:
         super().__init__()
         self._demo_provider = provider
@@ -99,6 +112,8 @@ class AppState(QObject):
         self._notices_seen = set()
         self._notice_weeks = {}
         self._timetable_request = asyncio.Lock()
+        self._absence_request = asyncio.Lock()
+        self._absence_notice: tuple[int, dict[int, Absence]] | None = None
         self._pending_login: tuple[TimetableProvider, str, str] | None = None
         self.provider: TimetableProvider | None = provider if authenticate is None else None
         self.settings = settings
@@ -109,17 +124,29 @@ class AppState(QObject):
         self._network_requests = 0
         self.updates = updates
         self.reports = reports
+        self.schema_reports = schema_reports
+        self._schema_draft: dict | None = None
+        self._schema_steps: list[dict] = []
+        self._schema_status = ""
+        self._schema_error = False
+        self._schema_sent = False
         today = datetime.now(SCHOOL_TZ).date()
         self._week = today - timedelta(days=today.weekday())
         self._selected = today
         self._lessons = ()
         self._grades = ()
+        self._absence_groups: dict[str, tuple[Absence, ...]] = {}
+        self._absence_errors: dict[str, str] = {}
+        self._absence_summary_rules: AbsenceSummaryRules | None = None
         self._demo_error = False
         self._login_error = ""
         self._vault_message = ""
         self._biometric_message = ""
         self._biometric_fallback = False
         self._timetable_error = ""
+        self._pending_settings: dict | None = None
+        self._settings_transfer_status = ""
+        self._settings_transfer_error = False
         self._update_status = ""
         self._update_detail = ""
         self._report_status = ""
@@ -160,6 +187,14 @@ class AppState(QObject):
     @Property(bool, notify=notificationsChanged)
     def notificationsEnabled(self):
         return self.notificationsAvailable and self._consent("consent/lessonNotifications")
+
+    @Property(bool, notify=notificationsChanged)
+    def absenceNotificationsEnabled(self):
+        return self.notificationsAvailable and self._consent("consent/absenceNotifications")
+
+    @Property(bool, notify=notificationsChanged)
+    def anyNotificationsEnabled(self):
+        return self.notificationsEnabled or self.absenceNotificationsEnabled
 
     @Property(bool, notify=notificationsChanged)
     def notificationsBusy(self):
@@ -208,10 +243,31 @@ class AppState(QObject):
         return [
             {"starts": item.starts.strftime("%H:%M"), "ends": item.ends.strftime("%H:%M"),
              "subject": self._display_text(item.subject) or self.tr("Unterricht"),
+             "color": self._appearance.subject_color(self._subject_color_scope, item.subject) if item.subject else "",
              "room": item.room, "note": self._display_text(item.note),
              "teacher": item.teacher, "cancelled": item.cancelled, "changed": item.changed}
             for item in self._lessons if item.day == self._selected
         ]
+
+    @property
+    def _subject_color_scope(self) -> str:
+        return "" if self.demoMode else self._school_portal
+
+    @Property("QVariantList", notify=timetableChanged)
+    def subjectOptions(self):
+        subjects = {item.subject for item in self._lessons if item.subject}
+        options = [
+            {"subject": subject, "name": self._display_text(subject),
+             "color": self._appearance.subject_color(self._subject_color_scope, subject)}
+            for subject in subjects
+        ]
+        return sorted(options, key=lambda option: option["name"].casefold())
+
+    @Slot(str, str)
+    def setSubjectColor(self, subject: str, color: str) -> None:
+        if (self.hasProvider and subject and any(item.subject == subject for item in self._lessons)
+                and self._appearance.set_subject_color(self._subject_color_scope, subject, color)):
+            self.timetableChanged.emit()
 
     @Property("QVariantList", notify=gradesChanged)
     def grades(self):
@@ -221,6 +277,204 @@ class AppState(QObject):
              "value": item.value, "date": locale.toString(self._qdate(item.day), "d MMM yyyy")}
             for item in self._grades
         ]
+
+    @Property(bool, notify=accountChanged)
+    def absencesAvailable(self):
+        return isinstance(self.provider, AbsenceProvider)
+
+    @Property(bool, notify=accountChanged)
+    def schemaLabAvailable(self):
+        return isinstance(self.provider, SchemaReportProvider)
+
+    @Property(str, constant=True)
+    def schemaReportDestination(self):
+        return self.schema_reports.url if self.schema_reports else ""
+
+    @Property("QVariantMap", notify=schemaReportChanged)
+    def schemaReport(self):
+        return {
+            "busy": self._active("schema-report"),
+            "preview": json.dumps(self._schema_draft, indent=2) if self._schema_draft else "",
+            "requests": self._schema_steps,
+            "sent": self._schema_sent,
+            "error": self._schema_error,
+            "status": self.tr(self._schema_status) if self._schema_status else "",
+        }
+
+    def _schema_message(self, message: str, *, error: bool = False) -> None:
+        self._schema_status = message
+        self._schema_error = error
+        self.schemaReportChanged.emit()
+
+    @Slot(str, result=bool)
+    def selectSchemaReport(self, endpoint: str) -> bool:
+        if (endpoint in ENDPOINTS and isinstance(self.provider, SchemaReportProvider)
+                and not self._active("schema-report")):
+            self._schema_steps = [
+                {"route": route, "signature": f"{method} {api_url('/', route)}", "status": "waiting", "http": None}
+                for method, route in report_requests(endpoint)
+            ]
+            self.discardSchemaReport()
+            return True
+        return False
+
+    @Slot(str)
+    def prepareSchemaReport(self, endpoint: str) -> None:
+        if self.selectSchemaReport(endpoint):
+            self._start("schema-report", self._collect_schema_report(self.provider, endpoint))
+
+    def _schema_progress(self, route: str, status: str, http_status: int | None) -> None:
+        for step in self._schema_steps:
+            if step["route"] == route:
+                step.update(status=status, http=http_status)
+                self.schemaReportChanged.emit()
+                break
+
+    async def _collect_schema_report(self, provider: SchemaReportProvider, endpoint: str) -> None:
+        self._schema_message(QT_TRANSLATE_NOOP("AppState", "Abfragen an das Schulportal laufen …"))
+        try:
+            fields = await provider.collect_schema(endpoint, self._schema_progress)
+        except SessionExpired:
+            self._session_expired(provider)
+            return
+        except StudentAccessUnavailable:
+            self._schema_message(QT_TRANSLATE_NOOP("AppState", "Diese Funktion ist für dein Schulkonto nicht verfügbar."),
+                                 error=True)
+            return
+        except Exception:
+            self._schema_message(QT_TRANSLATE_NOOP("AppState", "Die Vorschau konnte nicht erstellt werden."), error=True)
+            return
+        finally:
+            if self.provider is provider:
+                for step in self._schema_steps:
+                    if step["status"] == "waiting":
+                        step["status"] = "skipped"
+                self.schemaReportChanged.emit()
+        if self.provider is not provider:
+            return
+        if not fields:
+            self._schema_message(QT_TRANSLATE_NOOP("AppState", "Das Schulportal hat keine Daten für einen Bericht geliefert."))
+            return
+        draft = {"version": SCHEMA_VERSION, "endpoint": endpoint, "fields": fields}
+        local = self.schema_reports is None
+        if not local:
+            draft["receipt"] = secrets.token_hex(16)
+        if not valid_report(draft, local=local):
+            self._schema_message(QT_TRANSLATE_NOOP("AppState", "Die Vorschau konnte nicht erstellt werden."), error=True)
+            return
+        self._schema_draft = draft
+        self._schema_message(QT_TRANSLATE_NOOP("AppState", "Berichtsvorschau ist bereit."))
+
+    @Slot()
+    def discardSchemaReport(self) -> None:
+        if not self._active("schema-report"):
+            self._schema_draft = None
+            self._schema_sent = False
+            self._schema_message("")
+
+    @Slot(bool)
+    def sendSchemaReport(self, reviewed: bool) -> None:
+        if (reviewed and self.schemaLabAvailable and self.schema_reports and self._schema_draft
+                and not self._schema_sent and not self._active("schema-report")):
+            self._start("schema-report", self._submit_schema_report(self._schema_draft))
+
+    async def _submit_schema_report(self, draft: dict) -> None:
+        self._schema_message(QT_TRANSLATE_NOOP("AppState", "Bericht wird gesendet …"))
+        try:
+            await self.schema_reports.send(draft)
+        except Exception:
+            self._schema_message(QT_TRANSLATE_NOOP("AppState", "Der Server hat den Versand nicht bestätigt. Bewahre den Löschcode auf."),
+                                 error=True)
+            return
+        if self._schema_draft is draft:
+            self._schema_sent = True
+            self._schema_message(QT_TRANSLATE_NOOP("AppState", "Bericht gesendet. Bewahre den Löschcode auf, wenn du den Bericht später löschen möchtest."))
+
+    @Slot()
+    def copySchemaReceipt(self) -> None:
+        if self._schema_draft and "receipt" in self._schema_draft:
+            QGuiApplication.clipboard().setText(self._schema_draft["receipt"])
+
+    @Slot(str)
+    def deleteSchemaReport(self, receipt: str) -> None:
+        code = receipt.strip()
+        if (self.schemaLabAvailable and self.schema_reports and valid_receipt(code)
+                and not self._active("schema-report")):
+            self._start("schema-report", self._delete_schema_report(code))
+
+    async def _delete_schema_report(self, receipt: str) -> None:
+        self._schema_message(QT_TRANSLATE_NOOP("AppState", "Löschung wird angefragt …"))
+        try:
+            await self.schema_reports.delete(receipt)
+        except Exception:
+            self._schema_message(QT_TRANSLATE_NOOP("AppState", "Der Server hat die Löschung nicht bestätigt."), error=True)
+            return
+        if self._schema_draft and self._schema_draft.get("receipt") == receipt:
+            self._schema_draft = None
+            self._schema_sent = False
+        self._schema_message(QT_TRANSLATE_NOOP("AppState", "Der Server hat die Löschanfrage bestätigt."))
+
+    @Property(bool, notify=absencesChanged)
+    def absencesBusy(self):
+        return self._active("absences")
+
+    @Property("QVariantMap", notify=absencesChanged)
+    def absenceErrors(self):
+        return {key: self.tr(message) for key, message in self._absence_errors.items()}
+
+    @Property("QVariantMap", notify=absencesChanged)
+    def absenceLists(self):
+        locale = self._appearance.locale
+        return {
+            group: [
+                {"subject": self._display_text(row.subject) or self.tr("Unterricht"),
+                 "day": locale.toString(self._qdate(row.starts.date()), "dddd, d MMM yyyy"),
+                 "time": f"{row.starts:%H:%M} – {row.ends:%H:%M}",
+                 "delay": row.delay or 0, "status": row.status}
+                for row in rows
+            ]
+            for group, rows in self._absence_groups.items()
+        }
+
+    @Property("QVariantMap", notify=absencesChanged)
+    def absenceSummary(self):
+        rules = self._absence_summary_rules
+        if rules is None:
+            return {}
+        return {
+            "lessonsPerDay": rules.lessons_per_day,
+            "schoolYear": [day.isoformat() for day in rules.school_year] if rules.school_year else [],
+            "pendingAs": rules.pending_as if rules.pending_as is not None else -1,
+            "filteredSubjects": bool(rules.subject_ids),
+            "periods": {
+                group: {status: {"days": days, "lessons": lessons}
+                        for status, (days, lessons) in rules.totals(rows).items()}
+                for group, rows in self._absence_groups.items()
+            },
+        }
+
+    @Slot(str, str, result=bool)
+    def validAbsenceRange(self, first: str, last: str) -> bool:
+        start = QDate.fromString(first, Qt.DateFormat.ISODate)
+        end = QDate.fromString(last, Qt.DateFormat.ISODate)
+        return start.isValid() and end.isValid() and start <= end
+
+    @Slot()
+    def loadAbsences(self) -> None:
+        if self.absencesAvailable and not self.absencesBusy:
+            self._absence_errors.pop("overview", None)
+            self._start("absences", self._fetch_absences(self.provider))
+        if isinstance(self.provider, AbsenceSummaryProvider) and not self._active("absence-summary"):
+            self._start("absence-summary", self._fetch_absence_summary_rules(self.provider))
+
+    @Slot(str, str)
+    def loadAbsencesInRange(self, first: str, last: str) -> None:
+        if self.absencesAvailable and not self.absencesBusy and self.validAbsenceRange(first, last):
+            start = QDate.fromString(first, Qt.DateFormat.ISODate).toPython()
+            end = QDate.fromString(last, Qt.DateFormat.ISODate).toPython()
+            self._absence_errors.pop("range", None)
+            self._absence_groups.pop("range", None)
+            self._start("absences", self._fetch_absences(self.provider, (start, end)))
 
     @Property(bool, notify=demoErrorChanged)
     def demoError(self):
@@ -381,6 +635,89 @@ class AppState(QObject):
     def canReport(self):
         return bool(self._latest_error) and "report" not in self._tasks
 
+    @Property(QUrl, constant=True)
+    def settingsExportLocation(self):
+        documents = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.DocumentsLocation)
+        directory = Path(documents) if documents and Path(documents).is_dir() else Path.home()
+        return QUrl.fromLocalFile(str(directory / "Planstunde-settings.json"))
+
+    @Property(bool, notify=settingsTransferChanged)
+    def settingsTransferBusy(self):
+        return self._active("settings-transfer")
+
+    @Property(bool, notify=settingsTransferChanged)
+    def settingsImportReady(self):
+        return self._pending_settings is not None
+
+    @Property(str, notify=settingsTransferChanged)
+    def settingsTransferStatus(self):
+        return self.tr(self._settings_transfer_status) if self._settings_transfer_status else ""
+
+    @Property(bool, notify=settingsTransferChanged)
+    def settingsTransferError(self):
+        return self._settings_transfer_error
+
+    def _transfer_feedback(self, message: str, *, error: bool = False) -> None:
+        self._settings_transfer_status = message
+        self._settings_transfer_error = error
+        self.settingsTransferChanged.emit()
+
+    @Slot(QUrl)
+    def exportSettings(self, url: QUrl) -> None:
+        if not self.settingsTransferBusy and not self.settingsImportReady:
+            self._transfer_feedback("")
+            self._start("settings-transfer", self._export_settings(url, self._appearance.settings_backup()))
+
+    async def _export_settings(self, url: QUrl, backup: dict) -> None:
+        try:
+            await asyncio.to_thread(write_settings_backup, url, backup)
+        except (OSError, ValueError):
+            self._transfer_feedback(
+                QT_TRANSLATE_NOOP("AppState", "Datei konnte nicht gespeichert werden. Wähle einen anderen Speicherort."),
+                error=True,
+            )
+        else:
+            self._transfer_feedback(QT_TRANSLATE_NOOP("AppState", "Einstellungsdatei gespeichert."))
+
+    @Slot(QUrl)
+    def readSettingsImport(self, url: QUrl) -> None:
+        if not self.settingsTransferBusy and not self.settingsImportReady:
+            self._transfer_feedback("")
+            self._start("settings-transfer", self._read_settings_import(url))
+
+    async def _read_settings_import(self, url: QUrl) -> None:
+        try:
+            self._pending_settings = await asyncio.to_thread(read_settings_backup, url)
+        except UnsupportedSettingsVersion:
+            self._transfer_feedback(
+                QT_TRANSLATE_NOOP("AppState", "Diese Dateiversion wird nicht unterstützt. Prüfe, ob ein App-Update verfügbar ist."),
+                error=True,
+            )
+        except (OSError, ValueError):
+            self._transfer_feedback(
+                QT_TRANSLATE_NOOP("AppState", "Datei konnte nicht gelesen werden. Wähle eine gültige Planstunde-Einstellungsdatei."),
+                error=True,
+            )
+
+    @Slot()
+    def applySettingsImport(self) -> None:
+        backup, self._pending_settings = self._pending_settings, None
+        if backup is None:
+            return
+        try:
+            self._appearance.restore_settings(backup)
+        except OSError:
+            self._transfer_feedback(QT_TRANSLATE_NOOP("AppState", "Importierte Einstellungen konnten nicht gespeichert werden."),
+                                    error=True)
+        else:
+            self.timetableChanged.emit()
+            self._transfer_feedback(QT_TRANSLATE_NOOP("AppState", "Einstellungen übernommen."))
+
+    @Slot()
+    def discardSettingsImport(self) -> None:
+        self._pending_settings = None
+        self.settingsTransferChanged.emit()
+
     def _active(self, key: str) -> bool:
         task = self._tasks.get(key)
         return task is not None and task not in self._retiring
@@ -398,9 +735,13 @@ class AppState(QObject):
             "login": self.loginChanged,
             "biometrics": self.loginChanged,
             "week": self.timetableChanged,
+            "absences": self.absencesChanged,
+            "absence-summary": self.absencesChanged,
+            "schema-report": self.schemaReportChanged,
             "notification-permission": self.notificationsChanged,
             "background-start": self.notificationsChanged,
             "lesson-alerts": self.notificationsChanged,
+            "settings-transfer": self.settingsTransferChanged,
         }.get(key, self.servicesChanged)
         changed.emit()
 
@@ -456,6 +797,11 @@ class AppState(QObject):
         if self._notifier is not None:
             self._notifier.dismiss()
         self.provider = None
+        self._absence_groups.clear()
+        self._absence_summary_rules = None
+        self._absence_notice = None
+        self._schema_draft = None
+        self._schema_steps = []
         self.settings.sync()
 
     async def _load_week(self, provider: TimetableProvider, week: date, *, automatic: bool = False) -> None:
@@ -466,10 +812,7 @@ class AppState(QObject):
         try:
             lessons = await provider.timetable(week)
         except SessionExpired:
-            if self.provider is provider:
-                self._set_provider(None)
-                self._login_error = QT_TRANSLATE_NOOP("AppState", "Deine Sitzung ist abgelaufen. Bitte melde dich erneut an.")
-                self.loginChanged.emit()
+            self._session_expired(provider)
             return
         except StudentAccessUnavailable:
             if not automatic and self.provider is provider and self._week == week:
@@ -490,37 +833,107 @@ class AppState(QObject):
             self._lessons = sorted(lessons, key=lambda item: item.starts)
             self._timetable_error = ""
             self.timetableChanged.emit()
-        if self._can_watch(provider):
+        if self.notificationsEnabled and self._can_watch(provider):
             await self._notify_of_changes(week, lessons)
+
+    def _session_expired(self, provider: TimetableProvider) -> None:
+        if self.provider is provider:
+            self._set_provider(None)
+            self._login_error = QT_TRANSLATE_NOOP("AppState", "Deine Sitzung ist abgelaufen. Bitte melde dich erneut an.")
+            self.loginChanged.emit()
+
+    async def _fetch_absences(
+        self, provider: AbsenceProvider, dates: tuple[date, date] | None = None, *, automatic: bool = False,
+    ) -> None:
+        async with self._absence_request:
+            if self.provider is not provider or (automatic and not self._can_watch_absences(provider)):
+                return
+            group = "range" if dates else "overview"
+            try:
+                if dates:
+                    rows = await provider.absences_in_range(*dates)
+                else:
+                    overview = await provider.absences(datetime.now(SCHOOL_TZ).date())
+            except SessionExpired:
+                self._session_expired(provider)
+                return
+            except Exception as exc:
+                if self.provider is provider and not automatic:
+                    unavailable = isinstance(exc, StudentAccessUnavailable) or (
+                        isinstance(exc, RequestRejected) and exc.status in (404, 405)
+                    )
+                    self._absence_errors[group] = (
+                        QT_TRANSLATE_NOOP("AppState", "Für dieses Schulkonto ist keine Fehlzeitenübersicht verfügbar.")
+                        if unavailable else QT_TRANSLATE_NOOP("AppState", "Die Fehlzeiten konnten nicht geladen werden.")
+                    )
+                    self.absencesChanged.emit()
+                return
+            if self.provider is not provider:
+                return
+            if dates:
+                self._absence_groups["range"] = rows
+            else:
+                self._absence_groups.update(day=overview.day, week=overview.week, semester=overview.semester)
+            self._absence_errors.pop(group, None)
+            self.absencesChanged.emit()
+            if not dates and self._can_watch_absences(provider):
+                await self._notify_of_absence_changes(overview)
+
+    async def _fetch_absence_summary_rules(self, provider: AbsenceSummaryProvider) -> None:
+        try:
+            rules = await provider.absence_summary_rules()
+        except Exception:
+            return
+        if self.provider is provider:
+            self._absence_summary_rules = rules
+            self.absencesChanged.emit()
 
     @Slot(bool)
     def setNotificationsEnabled(self, enabled: bool) -> None:
-        if not self.notificationsAvailable or self.notificationsBusy or enabled == self.notificationsEnabled:
+        self._set_notification_consent("consent/lessonNotifications", enabled)
+
+    @Slot(bool)
+    def setAbsenceNotificationsEnabled(self, enabled: bool) -> None:
+        self._set_notification_consent("consent/absenceNotifications", enabled)
+
+    def _set_notification_consent(self, key: str, enabled: bool) -> None:
+        if not self.notificationsAvailable or self.notificationsBusy or enabled == self._consent(key):
             return
         self._notice_status = ""
         if enabled:
-            self._start("notification-permission", self._enable_notifications())
+            self._start("notification-permission", self._enable_notifications(key))
         else:
-            self.settings.setValue("consent/lessonNotifications", False)
-            self._reset_notice_watch()
+            self.settings.setValue(key, False)
+            if not self.notificationsEnabled:
+                self._notice_weeks.clear()
+                self._notices_seen.clear()
+            if not self.absenceNotificationsEnabled:
+                self._absence_notice = None
+            if not self.anyNotificationsEnabled:
+                self._reset_notice_watch()
             self.notificationsChanged.emit()
 
-    async def _enable_notifications(self) -> None:
+    async def _enable_notifications(self, key: str) -> None:
         try:
             granted = await self._notifier.authorize()
         except Exception:
             granted = False
         if granted:
-            self.settings.setValue("consent/lessonNotifications", True)
+            self.settings.setValue(key, True)
+            self._cancel("lesson-alerts")
             self._watch_for_changes()
         else:
             self._notice_status = QT_TRANSLATE_NOOP("AppState", "Erlaube Benachrichtigungen in den Systemeinstellungen.")
         self.notificationsChanged.emit()
 
     def _can_watch(self, provider: TimetableProvider | None) -> bool:
-        return (self.notificationsEnabled and (not self._mobile_suspended or self.backgroundMonitoring)
-                and provider is not None
-                and provider is self.provider and not self.demoMode)
+        return (provider is not None and provider is self.provider and not self.demoMode
+                and (not self._mobile_suspended or self.backgroundMonitoring)
+                and (self.notificationsEnabled
+                     or self.absenceNotificationsEnabled and isinstance(provider, AbsenceProvider)))
+
+    def _can_watch_absences(self, provider: TimetableProvider | None) -> bool:
+        return self.absenceNotificationsEnabled and isinstance(provider, AbsenceProvider) and self._can_watch(provider)
 
     @Slot(bool)
     def setBackgroundMonitoring(self, enabled: bool) -> None:
@@ -535,13 +948,13 @@ class AppState(QObject):
     async def _start_background_monitoring(self, provider: TimetableProvider) -> None:
         try:
             started = await self._monitor.start(
-                self.tr("Schulplan prüft den Stundenplan"),
+                self.tr("Planstunde prüft auf Änderungen"),
                 self.tr("Die Überwachung läuft bis zum Ende deiner Schulsitzung."),
                 self.tr("Hintergrundprüfung beenden"),
             )
         except Exception:
             started = False
-        if started and self.provider is provider and self.notificationsEnabled:
+        if started and self.provider is provider and self.anyNotificationsEnabled:
             self._background_monitoring = True
             self._watch_for_changes()
             self._start("background-status", self._monitor_background(provider))
@@ -577,24 +990,28 @@ class AppState(QObject):
 
     def _watch_for_changes(self) -> None:
         if self._can_watch(self.provider) and not self._active("lesson-alerts"):
-            self._start("lesson-alerts", self._poll_lessons(self.provider))
+            self._start("lesson-alerts", self._poll_school(self.provider))
 
     def _reset_notice_watch(self) -> None:
         self._stop_background_monitoring()
         self._cancel("lesson-alerts")
         self._notice_weeks.clear()
         self._notices_seen.clear()
+        self._absence_notice = None
         if self._notifier is not None:
             self._notifier.dismiss()
 
-    async def _poll_lessons(self, provider: TimetableProvider) -> None:
+    async def _poll_school(self, provider: TimetableProvider) -> None:
         while self._can_watch(provider):
-            today = datetime.now(SCHOOL_TZ).date()
-            monday = today - timedelta(days=today.weekday())
-            weeks = (monday, monday + timedelta(days=7)) if today.weekday() == 6 else (monday,)
-            for week in weeks:
-                if self._can_watch(provider):
-                    await self._load_week(provider, week, automatic=True)
+            if self.notificationsEnabled:
+                today = datetime.now(SCHOOL_TZ).date()
+                monday = today - timedelta(days=today.weekday())
+                weeks = (monday, monday + timedelta(days=7)) if today.weekday() == 6 else (monday,)
+                for week in weeks:
+                    if self.notificationsEnabled and self._can_watch(provider):
+                        await self._load_week(provider, week, automatic=True)
+            if self._can_watch_absences(provider):
+                await self._fetch_absences(provider, automatic=True)
             await asyncio.sleep(POLL_SECONDS)
 
     async def _notify_of_changes(self, week: date, lessons) -> None:
@@ -622,9 +1039,42 @@ class AppState(QObject):
             message = f"{day_label} · {starts:%H:%M}"
         else:
             title = self.tr("%1 Änderungen im Stundenplan").replace("%1", str(len(fresh)))
-            message = self.tr("Öffne Schulplan für weitere Informationen.")
+            message = self.tr("Öffne Planstunde für weitere Informationen.")
+        await self._show_school_notice(title, message, self.tr("Stundenplanänderungen"))
+
+    async def _notify_of_absence_changes(self, overview: AbsenceOverview) -> None:
+        if overview.semester_id is None:
+            self._absence_notice = None
+            return
+        current = {row.id: row for row in overview.semester}
+        previous = self._absence_notice
+        self._absence_notice = (overview.semester_id, current)
+        if previous is None or previous[0] != overview.semester_id:
+            return
+        before = previous[1]
+        added = current.keys() - before.keys()
+        removed = before.keys() - current.keys()
+        changed = {key for key in before.keys() & current.keys() if before[key] != current[key]}
+        count = len(added) + len(removed) + len(changed)
+        if count == 0:
+            return
+        if count > 1:
+            title = self.tr("%1 Änderungen bei Fehlzeiten").replace("%1", str(count))
+        elif added:
+            title = self.tr("Neue Fehlzeit erfasst")
+        elif removed:
+            title = self.tr("Fehlzeit entfernt")
+        else:
+            key = next(iter(changed))
+            title = (self.tr("Fehlzeit entschuldigt") if before[key].status != 1 and current[key].status == 1
+                     else self.tr("Fehlzeit geändert"))
+        await self._show_school_notice(
+            title, self.tr("Öffne Planstunde für weitere Informationen."), self.tr("Fehlzeitenänderungen"), kind="absences",
+        )
+
+    async def _show_school_notice(self, title: str, message: str, channel: str, *, kind: str = "timetable") -> None:
         try:
-            sent = await self._notifier.show(title, message, self.tr("Stundenplanänderungen"))
+            sent = await self._notifier.show(title, message, channel, kind=kind)
         except Exception:
             sent = False
         if not sent:
@@ -670,7 +1120,7 @@ class AppState(QObject):
     def _set_provider(self, provider: TimetableProvider | None) -> None:
         if self.provider is not provider:
             self._reset_notice_watch()
-        for key in ("week", "grades"):
+        for key in ("week", "grades", "absences", "absence-summary", "schema-report"):
             if self._tasks.get(key) is not asyncio.current_task():
                 self._cancel(key)
         self.provider = provider
@@ -679,10 +1129,20 @@ class AppState(QObject):
         self._selected = today
         self._lessons = ()
         self._grades = ()
+        self._absence_groups.clear()
+        self._absence_errors.clear()
+        self._absence_summary_rules = None
+        self._schema_draft = None
+        self._schema_steps = []
+        self._schema_sent = False
+        self._schema_status = ""
+        self._schema_error = False
         self._demo_error = False
         self._timetable_error = ""
         self.accountChanged.emit()
         self.timetableChanged.emit()
+        self.absencesChanged.emit()
+        self.schemaReportChanged.emit()
         self.gradesChanged.emit()
         self.demoErrorChanged.emit()
         self._watch_for_changes()
@@ -805,7 +1265,7 @@ class AppState(QObject):
 
     def _biometric_prompt(self, enrolling: bool) -> Prompt:
         return Prompt(
-            "Schulplan",
+            "Planstunde",
             self.tr("Biometrisches Entsperren für deinen Tresor einrichten") if enrolling
             else self.tr("Deinen gespeicherten Schulzugang entsperren"),
             self.tr("Abbrechen"),
@@ -1076,10 +1536,13 @@ async def run_gui(app: QGuiApplication, state: AppState) -> int:
     def language_changed():
         apply_language()
         state.timetableChanged.emit()
+        state.absencesChanged.emit()
+        state.schemaReportChanged.emit()
         state.gradesChanged.emit()
         state.loginChanged.emit()
         state.servicesChanged.emit()
         state.notificationsChanged.emit()
+        state.settingsTransferChanged.emit()
 
     def unlock_at_startup(application_state):
         nonlocal startup_unlock_pending
@@ -1124,25 +1587,63 @@ async def run_gui(app: QGuiApplication, state: AppState) -> int:
     return 0
 
 
+def application_storage(app: QGuiApplication) -> tuple[QSettings, Path | None]:
+    desktop = sys.platform not in ("android", "ios")
+    legacy_directory = ""
+    if desktop:
+        app.setOrganizationName("UnofficialAll4Schools")
+        app.setOrganizationDomain("")
+        app.setApplicationName("Schulplan")
+        legacy_directory = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.AppLocalDataLocation)
+
+    app.setOrganizationName(ORGANIZATION_NAME)
+    app.setOrganizationDomain(APP_DOMAIN)
+    app.setApplicationName(APP_NAME)
+    app.setApplicationDisplayName(APP_NAME)
+    app.setApplicationVersion(__version__)
+    app.setDesktopFileName(BUNDLE_ID)
+
+    settings = QSettings()
+    if desktop and not settings.value("migration/schulplanSettings", False, type=bool):
+        legacy = QSettings("UnofficialAll4Schools", "Schulplan")
+        legacy.setFallbacksEnabled(False)
+        for key in legacy.allKeys():
+            if not settings.contains(key):
+                settings.setValue(key, legacy.value(key))
+        settings.setValue("migration/schulplanSettings", True)
+
+    local_directory = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.AppLocalDataLocation)
+    directory = Path(local_directory) if local_directory else None
+    if sys.platform == "android":
+        # The Qt Android bootstrap provides Context.getFilesDir() in ANDROID_PRIVATE.
+        files = os.environ.get("ANDROID_PRIVATE")
+        directory = Path(files).parent / "no_backup" if files else None
+    vault_file = Path("credentials") / "school-account.vault"
+    vault_path = directory / vault_file if directory is not None else None
+    if legacy_directory and (vault_path is None or not vault_path.exists()):
+        legacy_vault = Path(legacy_directory) / vault_file
+        if legacy_vault.is_file():
+            # Keep the existing encrypted file as the sole copy of the account.
+            vault_path = legacy_vault
+    return settings, vault_path
+
+
 def main() -> int:
+    if sys.platform == "android":
+        os.environ["QT_QUICK_CONTROLS_STYLE"] = "Basic"
     if sys.platform not in ("android", "ios"):
         from PySide6.QtWidgets import QApplication
 
         app = QApplication(sys.argv)
     else:
         app = QGuiApplication(sys.argv)
-    app.setOrganizationName("UnofficialAll4Schools")
-    app.setApplicationName("Schulplan")
+    settings, vault_path = application_storage(app)
     app.setQuitOnLastWindowClosed(False)
-    updates, reports = release_services()
-    directory = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.AppLocalDataLocation)
-    if sys.platform == "android":
-        # The Qt Android bootstrap provides Context.getFilesDir() in ANDROID_PRIVATE.
-        files = os.environ.get("ANDROID_PRIVATE")
-        directory = Path(files).parent / "no_backup" if files else None
-    vault = CredentialVault(Path(directory) / "credentials" / "school-account.vault") if directory else None
+    updates, reports, schema_reports = release_services()
+    vault = CredentialVault(vault_path) if vault_path is not None else None
     biometrics = platform_biometrics(vault.path) if vault is not None else None
     notifier = platform_notifier(app)
-    state = AppState(DemoProvider(), QSettings(), updates, reports, authenticate=PortalTimetable.sign_in,
-                     vault=vault, biometrics=biometrics, notifier=notifier, monitor=platform_monitor(app, notifier))
+    state = AppState(DemoProvider(), settings, updates, reports, authenticate=PortalTimetable.sign_in,
+                     vault=vault, biometrics=biometrics, notifier=notifier, monitor=platform_monitor(app, notifier),
+                     schema_reports=schema_reports)
     return asyncio.run(run_gui(app, state), loop_factory=lambda: QAsyncioEventLoop(app))

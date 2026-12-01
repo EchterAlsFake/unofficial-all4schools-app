@@ -3,8 +3,8 @@ requires = ["uv_build>=0.13,<0.14"]
 build-backend = "uv_build"
 
 [project]
-name = "unofficial-all4schools-app"
-version = "0.1.0"
+name = "planstunde"
+version = "1.0"
 description = "An independent, mobile-first student client for All4Schools"
 readme = "README.md"
 requires-python = ">=3.15,<3.16"
@@ -19,7 +19,12 @@ dependencies = [
 ]
 
 [project.scripts]
+planstunde = "all4schools.app:main"
 all4schools = "all4schools.app:main"
+
+[project.urls]
+Homepage = "https://planstunde.echteralsfake.me"
+Repository = "https://github.com/EchterAlsFake/unofficial-all4schools-app"
 
 [dependency-groups]
 dev = ["pytest>=9,<10", "pytest-asyncio>=1,<2"]
@@ -46,6 +51,7 @@ files = [
     "src/all4schools/portal.py",
     "src/all4schools/preferences.py",
     "src/all4schools/releases.py",
+    "src/all4schools/schema_reports.py",
     "src/all4schools/schools.py",
     "src/all4schools/schools.json",
     "src/all4schools/student.py",

@@ -1,6 +1,6 @@
 # Optional release services
 
-The source build starts with an empty [release configuration](../src/all4schools/release_config.json). The app presents settings for services configured at build time. Update checks and diagnostic submission require independent consent. School data stays on the device and its school service.
+The source build starts with an empty [release configuration](../src/all4schools/release_config.json). The app presents settings for services configured at build time. Update checks, diagnostic submission and experimental schema submissions have separate controls. For ordinary use, school data stays on the device and its school service.
 
 ## Desktop update channel
 
@@ -18,9 +18,17 @@ Run the ASGI receiver behind your HTTPS ingress. This command binds it to the lo
 
 ```sh
 SCHULPLAN_DIAGNOSTICS_DB=/var/lib/schulplan/diagnostics.sqlite3 \
-SCHULPLAN_REPORT_VERSIONS=0.1.0 \
+SCHULPLAN_REPORT_VERSIONS=1.0 \
 uv run --with uvicorn uvicorn server.diagnostics:application \
   --host 127.0.0.1 --port 8810 --no-access-log --lifespan off --no-proxy-headers
 ```
 
 Configure the ingress and any intermediaries to serve these paths without retaining request logs, IP addresses, request headers, or query strings. Client IPs are processed transiently to serve the HTTPS connection. Verify the running configuration with a test device before enabling either service in distributed builds.
+
+## Experimental API Lab
+
+The third tab is available with a signed-in student account. Students can test local previews with their current weekly timetable and absence overview. The Lab can also preview substitution notices and the student's own final grades when the school enables the corresponding widgets. It shows each planned request's HTTP method, path and status. Treat reports as potentially personal. The selected feature, field presence and field types can reveal details even after values are removed. A user must review and explicitly send each report in builds with an upload recipient.
+
+To enable uploads in a pilot build, set `schema_report_url` in the release configuration to your HTTPS `/schema-reports` endpoint. The app shows that destination next to the preview. Set `SCHULPLAN_SCHEMA_REPORTS_DB` to enable that route in the ASGI receiver above, using a separate private SQLite file. Otherwise the app can create local previews. The receiver accepts only allowlisted field names and JSON types. It saves a hash of the one-time deletion code alongside each report and returns the same success status for retries and repeat deletions. The operator can review the `payload` column of the `schema_reports` table privately.
+
+The receiver expires reports after 14 days. Schedule `uv run --no-sync python -m server.schema_reports` with the same database environment variable to purge expired rows during idle periods. Keep this database out of long-lived backups, rate-limit the route at the ingress and apply the same logging controls as for diagnostics. Configure the pilot's privacy notice and operator contact before distributing a build that can send reports. Users can copy the deletion code and use **Delete a sent report** in the tab.

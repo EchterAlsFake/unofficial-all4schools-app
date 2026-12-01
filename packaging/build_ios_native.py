@@ -1,18 +1,18 @@
 """Prepare ARM64 device extensions for the iOS 15 app bundle."""
 
 import argparse
-import hashlib
 import os
 from pathlib import Path
 import shlex
 import shutil
 import subprocess
 import tomllib
+from tempfile import NamedTemporaryFile
 from zipfile import ZipFile
 
 from cffi import FFI
 
-from mobile_inputs import ROOT
+from mobile_inputs import ROOT, sha256
 
 TARGET = "aarch64-apple-ios"
 SUFFIX = ".cpython-315-iphoneos.so"
@@ -22,11 +22,19 @@ CURL = "libcurl-impersonate-v2.3.1.arm64-apple-ios.tar.gz"
 
 def download(url: str, digest: str, directory: Path) -> Path:
     filename = directory / url.rsplit("/", 1)[-1]
-    subprocess.run(["curl", "--fail", "--location", "--retry", "3", "--silent", "--show-error",
-                    "--output", filename, url], check=True)
-    with filename.open("rb") as stream:
-        if hashlib.file_digest(stream, "sha256").hexdigest() != digest:
+    if filename.is_file() and sha256(filename) == digest:
+        return filename
+    with NamedTemporaryFile(dir=directory, suffix=".partial", delete=False) as handle:
+        partial = Path(handle.name)
+    try:
+        subprocess.run(["curl", "--fail", "--location", "--proto", "=https", "--proto-redir", "=https",
+                        "--connect-timeout", "15", "--max-time", "900", "--retry", "3", "--silent", "--show-error",
+                        "--output", partial, url], check=True)
+        if sha256(partial) != digest:
             raise SystemExit(f"Checksum mismatch: {filename.name}")
+        partial.replace(filename)
+    finally:
+        partial.unlink(missing_ok=True)
     return filename
 
 

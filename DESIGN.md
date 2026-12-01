@@ -1,4 +1,4 @@
-# Schulplan design
+# Planstunde design
 
 The agenda leads with the selected date, followed by exceptions and chronological lessons. Use a compact week strip on phones, a week sidebar on wider windows, and a persistent leading navigation rail where there is enough space to use both panes.
 

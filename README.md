@@ -1,32 +1,69 @@
-# Unofficial All4Schools client
+<p align="center">
+  <img src="packaging/android/planstunde.svg" width="84" alt="Planstunde icon">
+</p>
+<h1 align="center">Planstunde</h1>
+<p align="center">Check your timetable, substitutions and absences with your All4Schools account.</p>
 
-An independent, mobile-first student app built with Python 3.15, asyncio, and Qt Quick. Choose your school or enter its All4Schools portal address, then sign in with your student account to load your weekly timetable. [School directory and contributions](docs/integration.md#school-directory)
+<p align="center">
+  <a href="https://github.com/EchterAlsFake/unofficial-all4schools-app/actions/workflows/checks.yml"><img src="https://github.com/EchterAlsFake/unofficial-all4schools-app/actions/workflows/checks.yml/badge.svg" alt="Build and test checks"></a>
+  <a href=".python-version"><img src="https://img.shields.io/badge/Python-3.15-3776AB?logo=python&amp;logoColor=white" alt="Python 3.15"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-AGPL--3.0-6a48ad" alt="AGPL 3.0 or later"></a>
+</p>
 
-Settings offers German and English, light and dark themes, purple, blue and teal accents, high contrast, and reduced motion. Cancelled and changed lessons have distinct labels. The edge glow shows network activity and stays static with reduced motion.
+<p align="center">
+  <a href="#run-from-source">Run from source</a> ·
+  <a href="docs/integration.md#school-directory">School directory</a> ·
+  <a href="docs/building.md">Build for your device</a> ·
+  <a href="#privacy">Privacy</a>
+</p>
 
-Opt in to [timetable notifications](docs/notifications.md) in Settings to get local alerts for newly changed or cancelled lessons while signed in.
+<table align="center">
+  <tr><th>Android</th><th>Desktop</th></tr>
+  <tr>
+    <td valign="top"><img src="docs/images/timetable-android.webp" width="232" alt="Planstunde on Android showing a daily agenda with a room change and a cancellation"></td>
+    <td valign="top"><img src="docs/images/timetable-desktop.webp" width="590" alt="Planstunde on desktop showing the weekly sidebar and Monday’s agenda"></td>
+  </tr>
+</table>
 
-After a successful school sign-in, choose whether to save it on this device. Android and iOS offer biometric unlock first when available, with an eight-digit PIN or passphrase as a fallback. You can also choose PIN or passphrase only, which is the default on desktop. Schulplan can enable biometrics later under **Settings → School account**.
+<p align="center"><sub>Both screenshots use fictional school data.</sub></p>
 
-When biometrics are enabled for a saved account, Schulplan prompts once when you start the app. Cancel the prompt to enter your vault PIN or passphrase.
+## 🗓️ What you can do
 
-iOS supports Face ID and Touch ID. On Android, the phone must rate the fingerprint or face sensor as Class 3 to authorize the vault's Keystore key. [Android biometric security classes](https://source.android.com/docs/security/features/biometric)
+- **See what changed.** Check today’s lessons, room changes, substitutions and cancellations. On a wider screen, keep the week open beside the day’s agenda.
+- **Check your absences.** See missed lessons, late arrivals and excuse status. When your school provides the calculation rules, Planstunde also shows missed days.
+- **Get local alerts.** Opt in to [notifications](docs/notifications.md) for timetable and absence changes.
+- **Make it yours.** Choose German or English, light or dark mode, high contrast, reduced motion and your own subject colors. Use **Settings → Transfer settings** to move appearance settings to another device.
 
-The app encrypts the username and school password in a local vault using Argon2id and AES-256-GCM. Choose random digits for a PIN, since a copy of the vault allows offline guesses. Biometric unlock protects a copy of the vault key with the Android Keystore or iOS Keychain. The saved account stays tied to its portal. You can sign in to a different school without replacing your saved account.
-
-Remove saved sign-in in Settings to delete the local vault or start over after forgetting the PIN or passphrase. Schulplan stores the vault locally until you remove it. Android uses its no-backup directory and iOS marks the vault directory as excluded from backups. Desktop backup tools may copy the encrypted file.
+Pick your school from the list or enter the portal URL supplied by your school. The features available to you depend on what your school enables. **API Lab** is an optional tool for investigating those differences. [Add a school to the directory](docs/integration.md#school-directory).
 
 ## Run from source
+
+Install [uv](https://docs.astral.sh/uv/), then run these commands from the repository root. Qt Quick renders the UI and Python 3.15 runs the app.
 
 ```sh
 uv sync --locked
 uv run --no-sync python packaging/patch_qtasyncio.py .venv
-uv run --no-sync python packaging/patch_qtasyncio.py .venv --verify
-uv run --no-sync all4schools
+uv run --no-sync planstunde
 ```
 
-Run `QT_QPA_PLATFORM=offscreen uv run --no-sync pytest` on Linux for the test suite. On PowerShell, set `$env:QT_QPA_PLATFORM = "offscreen"` first.
+The [build guide](docs/building.md) covers standalone desktop builds, Android APKs and the iOS workflow. On Linux, run the tests with `QT_QPA_PLATFORM=offscreen uv run --no-sync python -m pytest`. On PowerShell, set `$env:QT_QPA_PLATFORM = "offscreen"` before running the test command.
 
-See [mobile and desktop builds](docs/building.md), [school integration](docs/integration.md), and [optional release services](docs/release-services.md).
+## Privacy
 
-This project uses the [GNU Affero General Public License, version 3 or later](LICENSE). All4Schools is a product of C & C Media GmbH. This independent project uses its own interface and assets.
+Planstunde connects directly to your school portal. Saving your sign-in is optional. The local vault uses Argon2id and AES-256-GCM. It can open with a PIN or passphrase, or with device biometrics on supported Android and iOS devices. You can remove the saved sign-in from Settings. [Portal access and saved sign-in](docs/integration.md).
+
+Diagnostics, update checks and API Lab submissions have separate controls. API Lab previews stay local in the default build. [Optional services](docs/release-services.md).
+
+## 📁 Repository map
+
+| Path | What’s there |
+| --- | --- |
+| [`src/all4schools/`](src/all4schools/) | App state, portal client, vault, and QML screens in `qml/` |
+| [`packaging/`](packaging/) | Desktop, Android and iOS build scripts and native integrations |
+| [`server/`](server/) | Receivers for optional diagnostics and API Lab reports |
+| [`tests/`](tests/) | Portal, vault, notification and UI tests using synthetic data |
+| [`docs/`](docs/) | Setup, builds and feature documentation |
+
+## License
+
+Planstunde is an independent project. All4Schools is a product of C & C Media GmbH. Planstunde is licensed under the [GNU Affero General Public License, version 3 or later](LICENSE).

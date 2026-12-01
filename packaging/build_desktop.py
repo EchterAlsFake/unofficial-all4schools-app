@@ -6,8 +6,61 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
+from tempfile import TemporaryDirectory
 
+from all4schools import APP_NAME, BUNDLE_ID, ORGANIZATION_NAME, __version__
 from mobile_inputs import QML_FILES, ROOT, stage_app
+
+
+def strip_linux_runtime(output: Path) -> None:
+    # The Linux curl wheel carries DWARF sections much larger than its executable code.
+    wrapper = output / f"{APP_NAME}.dist" / "curl_cffi" / "_wrapper.so"
+    strip = shutil.which("strip")
+    if sys.platform == "linux" and strip and wrapper.is_file():
+        before = wrapper.stat().st_size
+        subprocess.run([strip, "--strip-debug", wrapper], check=True)
+        print(f"Removed {before - wrapper.stat().st_size:,} bytes of curl debug information")
+
+
+def deploy_app(app: Path, destination: Path, dry_run: bool) -> None:
+    metadata = ""
+    if sys.platform == "darwin":
+        metadata = (
+            f" --macos-signed-app-name={BUNDLE_ID} --macos-app-name={APP_NAME}"
+            f" --macos-app-version={__version__}"
+        )
+    elif sys.platform == "win32":
+        metadata = (
+            f" --company-name={ORGANIZATION_NAME} --product-name={APP_NAME} --file-description={APP_NAME}"
+            f" --file-version={__version__} --product-version={__version__}"
+        )
+    config = configparser.ConfigParser()
+    config["app"] = {"title": APP_NAME, "project_dir": str(app), "input_file": str(app / "main.py"),
+                     "icon": "", "project_file": str(app / "pyproject.toml"), "exec_directory": str(destination)}
+    config["python"] = {"python_path": sys.executable, "packages": "Nuitka==4.3.4"}
+    config["qt"] = {"modules": "Core,Gui,Network,OpenGL,Qml,Quick,QuickControls2,QtAsyncio,Widgets",
+                    "qml_files": QML_FILES, "excluded_qml_plugins": "", "plugins": ""}
+    config["nuitka"] = {
+        "mode": "standalone",
+        "macos.permissions": "",
+        "extra_args": (
+            "--include-package-data=all4schools --include-package=tzdata "
+            "--include-package-data=tzdata --noinclude-qt-translations --noinclude-qt-plugins=qmltooling"
+            + metadata
+        ),
+    }
+    spec = app / "pysidedeploy.spec"
+    with spec.open("w") as handle:
+        config.write(handle)
+
+    deploy = shutil.which("pyside6-deploy", path=str(Path(sys.executable).parent))
+    if deploy is None:
+        raise SystemExit("Run this script with the uv project environment")
+    command = [deploy, "-c", spec, "--force", "--no-install",
+               "--nuitka-version", "4.3.4"]
+    if dry_run:
+        command.append("--dry-run")
+    subprocess.run(command, cwd=app, check=True)
 
 
 def main() -> None:
@@ -22,32 +75,31 @@ def main() -> None:
     output = ROOT / "build/desktop"
     app = output / "app"
     stage_app(app)
-    config = configparser.ConfigParser()
-    config["app"] = {"title": "Schulplan", "project_dir": str(app), "input_file": str(app / "main.py"),
-                     "icon": "", "project_file": str(app / "pyproject.toml"), "exec_directory": str(output)}
-    config["python"] = {"python_path": sys.executable, "packages": "Nuitka==4.3.4"}
-    config["qt"] = {"modules": "Core,Gui,Network,OpenGL,Qml,Quick,QuickControls2,QtAsyncio,Widgets",
-                    "qml_files": QML_FILES, "excluded_qml_plugins": "", "plugins": ""}
-    config["nuitka"] = {
-        "mode": "standalone",
-        "macos.permissions": "",
-        "extra_args": (
-            "--include-package-data=all4schools --include-package=tzdata "
-            "--include-package-data=tzdata --noinclude-qt-translations"
-        ),
-    }
-    spec = app / "pysidedeploy.spec"
-    with spec.open("w") as handle:
-        config.write(handle)
-
-    deploy = shutil.which("pyside6-deploy", path=str(Path(sys.executable).parent))
-    if deploy is None:
-        raise SystemExit("Run this script with the uv project environment")
-    command = [deploy, "-c", spec, "--force", "--no-install",
-               "--nuitka-version", "4.3.4"]
     if args.dry_run:
-        command.append("--dry-run")
-    subprocess.run(command, cwd=app, check=True)
+        deploy_app(app, output, dry_run=True)
+        return
+
+    # PySide's deploy command merges into existing output. Use a fresh destination
+    # so dependencies removed from a new build cannot linger in the bundle.
+    with TemporaryDirectory(dir=output, prefix=".bundle-") as temporary:
+        staged = Path(temporary)
+        deploy_app(app, staged, dry_run=False)
+        strip_linux_runtime(staged)
+        name = f"{APP_NAME}.app" if sys.platform == "darwin" else f"{APP_NAME}.dist"
+        bundle = staged / name
+        if not bundle.is_dir():
+            raise SystemExit(f"Build did not create {name}")
+        target = output / name
+        previous = staged / "previous"
+        if target.exists():
+            target.replace(previous)
+        try:
+            bundle.replace(target)
+        except OSError:
+            if previous.exists():
+                previous.replace(target)
+            raise
+    print(f"Desktop bundle: {target}")
 
 
 if __name__ == "__main__":

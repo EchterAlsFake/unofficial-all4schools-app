@@ -8,7 +8,7 @@ permissions:
 
 jobs:
   build:
-    name: Schulplan for iPhone (ARM64)
+    name: Planstunde for iPhone (ARM64)
     runs-on: macos-15
     timeout-minutes: 60
     defaults:
@@ -24,7 +24,9 @@ jobs:
         with:
           python-version-file: .python-version
           architecture: arm64
-      - uses: astral-sh/setup-uv@v7
+      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
+        with:
+          enable-cache: true
       - name: Set up Xcode and Python
         run: |
           test "$(uname -m)" = arm64
@@ -51,27 +53,28 @@ jobs:
       - name: Compile the device app and package the IPA
         run: |
           mkdir -p build/ios/output
-          xcodebuild -project build/ios/app/deployment/ios_arm64/Schulplan.xcodeproj \
-            -scheme Schulplan -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' \
+          xcodebuild -project build/ios/app/deployment/ios_arm64/Planstunde.xcodeproj \
+            -scheme Planstunde -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' \
             -derivedDataPath "$PWD/build/ios/derived" -jobs 4 \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY=- \
             EXPANDED_CODE_SIGN_IDENTITY=- EXPANDED_CODE_SIGN_IDENTITY_NAME=ad-hoc \
             ENABLE_USER_SCRIPT_SANDBOXING=NO build 2>&1 | tee build/ios/xcodebuild.log
           uv run --no-sync python build/ios/PySide6-to-iOS/scripts/package-ipa.py \
-            --app build/ios/derived/Build/Products/Release-iphoneos/Schulplan.app \
-            --output build/ios/output/Schulplan-ios-arm64-resign.ipa --display-name Schulplan
+            --app build/ios/derived/Build/Products/Release-iphoneos/Planstunde.app \
+            --output build/ios/output/Planstunde-ios-arm64-resign.ipa --display-name Planstunde
       - name: Upload the IPA and validation report
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: Schulplan-ios-arm64
+          name: Planstunde-ios-arm64
           path: |
             build/ios/output/*.ipa
             build/ios/output/*.ipa.sha256
             build/ios/output/*.json
           if-no-files-found: error
+          compression-level: 0
       - name: Upload build logs on failure
         if: failure()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: Schulplan-ios-build-logs
+          name: Planstunde-ios-build-logs
           path: build/ios/*.log

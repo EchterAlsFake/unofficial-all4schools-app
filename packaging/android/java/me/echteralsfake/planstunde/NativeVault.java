@@ -1,4 +1,4 @@
-package org.unofficialall4schools.schulplan;
+package me.echteralsfake.planstunde;
 
 import android.app.Activity;
 import android.content.pm.PackageManager;

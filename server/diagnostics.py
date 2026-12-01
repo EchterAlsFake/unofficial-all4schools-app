@@ -1,15 +1,16 @@
 """ASGI receiver for explicitly submitted, allowlisted diagnostic counts."""
 
 import asyncio
-import json
 import os
 from pathlib import Path
-import re
 import sqlite3
 
 from all4schools import __version__
 from all4schools.diagnostics import ERROR_CODES, PLATFORMS
 from all4schools.releases import version_key
+
+from .report_payload import read_json_submission
+from .schema_reports import receive_schema_report
 
 MAX_REPORT_BYTES = 256
 
@@ -40,36 +41,19 @@ async def application(scope, receive, send):
         status = 405
         if scope["method"] == "POST":
             status = await receive_report(scope, receive)
+    elif scope["path"] == "/schema-reports":
+        status = await receive_schema_report(scope, receive)
     await send({"type": "http.response.start", "status": status,
                 "headers": [(b"cache-control", b"no-store")]})
     await send({"type": "http.response.body", "body": b""})
 
 
 async def receive_report(scope, receive) -> int:
-    headers = dict(scope["headers"])
-    if headers.get(b"content-type") != b"application/json":
-        return 415
-    if scope["query_string"] or any(key in headers for key in (b"cookie", b"authorization")):
-        return 400
-    length = headers.get(b"content-length", b"")
-    if not re.fullmatch(rb"[0-9]{1,3}", length) or not 0 < int(length) <= MAX_REPORT_BYTES:
-        return 413
-    content = bytearray()
-    while True:
-        message = await receive()
-        if message["type"] == "http.disconnect":
-            return 400
-        content.extend(message.get("body", b""))
-        if len(content) > int(length):
-            return 413
-        if not message.get("more_body"):
-            break
-    if len(content) != int(length):
-        return 400
-
+    status, report = await read_json_submission(scope, receive, MAX_REPORT_BYTES)
+    if status != 200:
+        return status
     try:
-        report = json.loads(content)
-        if set(report) != {"code", "version", "platform"}:
+        if not isinstance(report, dict) or set(report) != {"code", "version", "platform"}:
             return 400
         code = report["code"]
         version = report["version"]

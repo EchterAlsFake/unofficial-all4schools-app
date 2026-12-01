@@ -28,8 +28,56 @@
         <translation>This school account has no student timetable.</translation>
     </message>
     <message>
+        <source>Diese Funktion ist für dein Schulkonto nicht verfügbar.</source>
+        <translation>This feature is unavailable for your school account.</translation>
+    </message>
+    <message>
+        <source>Die Vorschau konnte nicht erstellt werden.</source>
+        <translation>Could not create the preview.</translation>
+    </message>
+    <message>
+        <source>Das Schulportal hat keine Daten für einen Bericht geliefert.</source>
+        <translation>The school portal returned no data for a report.</translation>
+    </message>
+    <message>
+        <source>Bericht wird gesendet …</source>
+        <translation>Sending report…</translation>
+    </message>
+    <message>
+        <source>Der Server hat den Versand nicht bestätigt. Bewahre den Löschcode auf.</source>
+        <translation>The server did not confirm delivery. Keep the deletion code.</translation>
+    </message>
+    <message>
+        <source>Bericht gesendet. Bewahre den Löschcode auf, wenn du den Bericht später löschen möchtest.</source>
+        <translation>Report sent. Keep the deletion code if you want to delete it later.</translation>
+    </message>
+    <message>
+        <source>Löschung wird angefragt …</source>
+        <translation>Requesting deletion…</translation>
+    </message>
+    <message>
+        <source>Der Server hat die Löschung nicht bestätigt.</source>
+        <translation>The server did not confirm deletion.</translation>
+    </message>
+    <message>
+        <source>Der Server hat die Löschanfrage bestätigt.</source>
+        <translation>The server confirmed the deletion request.</translation>
+    </message>
+    <message>
         <source>Der Stundenplan konnte nicht geladen werden.</source>
         <translation>The timetable could not be loaded.</translation>
+    </message>
+    <message>
+        <source>Für dieses Schulkonto ist keine Fehlzeitenübersicht verfügbar.</source>
+        <translation>This school account has no absence overview.</translation>
+    </message>
+    <message>
+        <source>Die Fehlzeiten konnten nicht geladen werden.</source>
+        <translation>Could not load absences.</translation>
+    </message>
+    <message>
+        <source>Planstunde prüft auf Änderungen</source>
+        <translation>Planstunde is checking for changes</translation>
     </message>
     <message>
         <source>Hintergrundprüfung beenden</source>
@@ -72,12 +120,40 @@
         <translation>Setup cancelled.</translation>
     </message>
     <message>
-        <source>Erlaube Benachrichtigungen in den Systemeinstellungen.</source>
-        <translation>Allow notifications in your system settings.</translation>
+        <source>Abfragen an das Schulportal laufen …</source>
+        <translation>Requesting data from the school portal…</translation>
     </message>
     <message>
-        <source>Schulplan prüft den Stundenplan</source>
-        <translation>Schulplan is checking your timetable</translation>
+        <source>Berichtsvorschau ist bereit.</source>
+        <translation>The report preview is ready.</translation>
+    </message>
+    <message>
+        <source>Datei konnte nicht gespeichert werden. Wähle einen anderen Speicherort.</source>
+        <translation>Could not save the file. Choose a different location.</translation>
+    </message>
+    <message>
+        <source>Einstellungsdatei gespeichert.</source>
+        <translation>Settings file saved.</translation>
+    </message>
+    <message>
+        <source>Diese Dateiversion wird nicht unterstützt. Prüfe, ob ein App-Update verfügbar ist.</source>
+        <translation>This file version is unsupported. Check for an app update.</translation>
+    </message>
+    <message>
+        <source>Datei konnte nicht gelesen werden. Wähle eine gültige Planstunde-Einstellungsdatei.</source>
+        <translation>Could not read the file. Choose a valid Planstunde settings file.</translation>
+    </message>
+    <message>
+        <source>Importierte Einstellungen konnten nicht gespeichert werden.</source>
+        <translation>Could not save the imported settings.</translation>
+    </message>
+    <message>
+        <source>Einstellungen übernommen.</source>
+        <translation>Settings imported.</translation>
+    </message>
+    <message>
+        <source>Erlaube Benachrichtigungen in den Systemeinstellungen.</source>
+        <translation>Allow notifications in your system settings.</translation>
     </message>
     <message>
         <source>Die Überwachung läuft bis zum Ende deiner Schulsitzung.</source>
@@ -85,7 +161,7 @@
     </message>
     <message>
         <source>Die Überwachung im Hintergrund konnte nicht gestartet werden.</source>
-        <translation>Schulplan could not start background monitoring.</translation>
+        <translation>Planstunde could not start background monitoring.</translation>
     </message>
     <message>
         <source>Unterricht fällt aus</source>
@@ -100,12 +176,36 @@
         <translation>%1 timetable changes</translation>
     </message>
     <message>
-        <source>Öffne Schulplan für weitere Informationen.</source>
-        <translation>Open Schulplan for details.</translation>
+        <source>Öffne Planstunde für weitere Informationen.</source>
+        <translation>Open Planstunde for details.</translation>
     </message>
     <message>
         <source>Stundenplanänderungen</source>
         <translation>Timetable changes</translation>
+    </message>
+    <message>
+        <source>%1 Änderungen bei Fehlzeiten</source>
+        <translation>%1 absence changes</translation>
+    </message>
+    <message>
+        <source>Neue Fehlzeit erfasst</source>
+        <translation>New absence recorded</translation>
+    </message>
+    <message>
+        <source>Fehlzeit entfernt</source>
+        <translation>Absence removed</translation>
+    </message>
+    <message>
+        <source>Fehlzeit entschuldigt</source>
+        <translation>Absence excused</translation>
+    </message>
+    <message>
+        <source>Fehlzeit geändert</source>
+        <translation>Absence updated</translation>
+    </message>
+    <message>
+        <source>Fehlzeitenänderungen</source>
+        <translation>Absence changes</translation>
     </message>
     <message>
         <source>Die Systembenachrichtigung konnte nicht angezeigt werden.</source>
@@ -254,8 +354,8 @@
 <context>
     <name>Main</name>
     <message>
-        <source>Schulplan</source>
-        <translation>Schulplan</translation>
+        <source>Planstunde</source>
+        <translation>Planstunde</translation>
     </message>
     <message>
         <source>Netzwerk aktiv</source>
@@ -311,7 +411,7 @@
     </message>
     <message>
         <source>Beim nächsten Öffnen entsperrst du deinen Zugang damit.</source>
-        <translation>Use it to unlock your account the next time you open Schulplan.</translation>
+        <translation>Use it to unlock your account the next time you open Planstunde.</translation>
     </message>
     <message>
         <source>Benutzername</source>
@@ -454,6 +554,10 @@
         <translation>Use saved sign-in</translation>
     </message>
     <message>
+        <source>Experimentell · Für Fortgeschrittene</source>
+        <translation>Experimental · For advanced users</translation>
+    </message>
+    <message>
         <source>Sprache</source>
         <translation>Language</translation>
     </message>
@@ -566,6 +670,66 @@
         <translation>Back to the school list</translation>
     </message>
     <message>
+        <source>Fehlzeiten</source>
+        <translation>Absences</translation>
+    </message>
+    <message>
+        <source>Labor</source>
+        <translation>Lab</translation>
+    </message>
+    <message>
+        <source>Einstellungen exportieren</source>
+        <translation>Export settings</translation>
+    </message>
+    <message>
+        <source>JSON-Dateien (*.json)</source>
+        <translation>JSON files (*.json)</translation>
+    </message>
+    <message>
+        <source>Einstellungen importieren</source>
+        <translation>Import settings</translation>
+    </message>
+    <message>
+        <source>Alle Dateien (*)</source>
+        <translation>All files (*)</translation>
+    </message>
+    <message>
+        <source>Einstellungen übernehmen?</source>
+        <translation>Apply imported settings?</translation>
+    </message>
+    <message>
+        <source>Diese Datei ersetzt Sprache, Darstellung, Barrierefreiheit und Fachfarben auf diesem Gerät.</source>
+        <translation>This file will replace the language, appearance, accessibility settings, and subject colors on this device.</translation>
+    </message>
+    <message>
+        <source>Übernehmen</source>
+        <translation>Apply</translation>
+    </message>
+    <message>
+        <source>Farbe für %1</source>
+        <translation>Color for %1</translation>
+    </message>
+    <message>
+        <source>Fachfarben</source>
+        <translation>Subject colors</translation>
+    </message>
+    <message>
+        <source>Wähle im Stundenplan eine Woche mit Unterricht.</source>
+        <translation>Choose a week with lessons in the timetable.</translation>
+    </message>
+    <message>
+        <source>Zurück zu den Fächern</source>
+        <translation>Back to subjects</translation>
+    </message>
+    <message>
+        <source>Fertig</source>
+        <translation>Done</translation>
+    </message>
+    <message>
+        <source>API-Labor</source>
+        <translation>API Lab</translation>
+    </message>
+    <message>
         <source>Zurück zur Auswahl</source>
         <translation>Back to options</translation>
     </message>
@@ -630,6 +794,314 @@
         <translation>Use PIN or passphrase</translation>
     </message>
     <message>
+        <source>Alle</source>
+        <translation>All</translation>
+    </message>
+    <message>
+        <source>Offen</source>
+        <translation>Pending</translation>
+    </message>
+    <message>
+        <source>Entschuldigt</source>
+        <translation>Excused</translation>
+    </message>
+    <message>
+        <source>Unentschuldigt</source>
+        <translation>Unexcused</translation>
+    </message>
+    <message>
+        <source>Unbekannter Status</source>
+        <translation>Unknown status</translation>
+    </message>
+    <message>
+        <source>%1 Fehlstunde</source>
+        <translation>%1 missed lesson</translation>
+    </message>
+    <message>
+        <source>%1 Fehlstunden</source>
+        <translation>%1 missed lessons</translation>
+    </message>
+    <message>
+        <source>%1 Tag</source>
+        <translation>%1 day</translation>
+    </message>
+    <message>
+        <source>%1 Tage</source>
+        <translation>%1 days</translation>
+    </message>
+    <message>
+        <source>%1 und %2</source>
+        <translation>%1 and %2</translation>
+    </message>
+    <message>
+        <source>Zeitraum</source>
+        <translation>Period</translation>
+    </message>
+    <message>
+        <source>Heute</source>
+        <translation>Today</translation>
+    </message>
+    <message>
+        <source>Diese Woche</source>
+        <translation>This week</translation>
+    </message>
+    <message>
+        <source>Semester</source>
+        <translation>Semester</translation>
+    </message>
+    <message>
+        <source>Eigener Zeitraum</source>
+        <translation>Date range</translation>
+    </message>
+    <message>
+        <source>Von</source>
+        <translation>From</translation>
+    </message>
+    <message>
+        <source>JJJJ-MM-TT</source>
+        <translation>YYYY-MM-DD</translation>
+    </message>
+    <message>
+        <source>Startdatum</source>
+        <translation>Start date</translation>
+    </message>
+    <message>
+        <source>Bis</source>
+        <translation>To</translation>
+    </message>
+    <message>
+        <source>Enddatum</source>
+        <translation>End date</translation>
+    </message>
+    <message>
+        <source>Ganzes Schuljahr anzeigen</source>
+        <translation>Show full school year</translation>
+    </message>
+    <message>
+        <source>Prüfe das Datumsformat und die Reihenfolge der Daten.</source>
+        <translation>Check the date format and make sure the start date comes first.</translation>
+    </message>
+    <message>
+        <source>Anzeigen</source>
+        <translation>Show absences</translation>
+    </message>
+    <message>
+        <source>Fehltage</source>
+        <translation>Days absent</translation>
+    </message>
+    <message>
+        <source>Ein Fehltag entspricht %1.</source>
+        <translation>One day counts as %1.</translation>
+    </message>
+    <message>
+        <source>%1 · %2</source>
+        <translation>%1 · %2</translation>
+    </message>
+    <message>
+        <source>Offene Fehlstunden zählen auch als entschuldigt.</source>
+        <translation>Pending absences also count toward the excused total.</translation>
+    </message>
+    <message>
+        <source>Offene Fehlstunden zählen auch als unentschuldigt.</source>
+        <translation>Pending absences also count toward the unexcused total.</translation>
+    </message>
+    <message>
+        <source>Die Schule zählt hier nur ausgewählte Fächer.</source>
+        <translation>Your school counts only selected subjects here.</translation>
+    </message>
+    <message>
+        <source>Status</source>
+        <translation>Status</translation>
+    </message>
+    <message>
+        <source>%1 (%2)</source>
+        <translation>%1 (%2)</translation>
+    </message>
+    <message>
+        <source>Fehlzeiten werden geladen …</source>
+        <translation>Loading absences…</translation>
+    </message>
+    <message>
+        <source>Keine Einträge mit diesem Status.</source>
+        <translation>No records with this status.</translation>
+    </message>
+    <message>
+        <source>Keine Fehlzeiten in diesem Zeitraum.</source>
+        <translation>No absences for this period.</translation>
+    </message>
+    <message>
+        <source>%1 Min. verspätet</source>
+        <translation>%1 min late</translation>
+    </message>
+    <message>
+        <source>Läuft …</source>
+        <translation>Requesting…</translation>
+    </message>
+    <message>
+        <source>Antwort erhalten</source>
+        <translation>Response received</translation>
+    </message>
+    <message>
+        <source>Aus der Sitzung übernommen</source>
+        <translation>Reused from this session</translation>
+    </message>
+    <message>
+        <source>Übersprungen</source>
+        <translation>Skipped</translation>
+    </message>
+    <message>
+        <source>Fehler (HTTP %1)</source>
+        <translation>Failed (HTTP %1)</translation>
+    </message>
+    <message>
+        <source>Fehlgeschlagen</source>
+        <translation>Failed</translation>
+    </message>
+    <message>
+        <source>Wartet</source>
+        <translation>Waiting</translation>
+    </message>
+    <message>
+        <source>Warum gibt es das Labor?</source>
+        <translation>Why is there a Lab?</translation>
+    </message>
+    <message>
+        <source>Schulen schalten in All4Schools unterschiedliche Funktionen frei. Das Schulkonto, mit dem Planstunde entwickelt wird, bietet zum Beispiel keine Notenansicht. Deshalb können wir diese Ansicht dort nicht ausprobieren.</source>
+        <translation>Schools enable different features in All4Schools. The school account we use to develop Planstunde has no grades view, so we cannot test that view with our account.</translation>
+    </message>
+    <message>
+        <source>Wenn dein Konto neben Stundenplan, Vertretungen und Fehlzeiten auch Noten oder andere hier aufgeführte Funktionen bietet, kannst du bei der Entwicklung helfen. Ein Bericht zeigt uns, welche Datenformate dein Portal verwendet.</source>
+        <translation>If your account offers grades or another feature listed here in addition to timetables, substitutions and absences, you can help us develop it. A report shows us what format your portal uses.</translation>
+    </message>
+    <message>
+        <source>Ein Bericht kann private Details verraten.</source>
+        <translation>A report can reveal private details.</translation>
+    </message>
+    <message>
+        <source>Auch ohne Werte können die gewählte Funktion, vorhandene Felder und ihre Typen Rückschlüsse auf dein Konto oder deine Schule zulassen. Prüfe den Bericht, bevor du ihn teilst.</source>
+        <translation>Even when values are removed, the selected feature, available fields and their types can reveal details about your account or school. Review the report before sharing it.</translation>
+    </message>
+    <message>
+        <source>Was passiert beim Test?</source>
+        <translation>What happens during a test?</translation>
+    </message>
+    <message>
+        <source>1. Du wählst eine Funktion. Planstunde zeigt die geplanten API-Anfragen und liest die Daten erst, wenn du den Test startest. Dafür nutzt es deine bestehende Anmeldung beim Schulportal.</source>
+        <translation>1. Choose a feature. Planstunde shows the planned API requests. When you start the test, it reads the data using your existing school portal sign-in.</translation>
+    </message>
+    <message>
+        <source>2. Auf deinem Gerät ersetzt Planstunde die Inhalte bekannter Felder durch Typen wie Text, Zahl oder Ja/Nein. So können wir ein passendes Datenmodell bauen und mit erfundenen Beispielen testen.</source>
+        <translation>2. On your device, Planstunde replaces the contents of known fields with types such as text, number or yes/no. This helps us build a data model and test it with made-up examples.</translation>
+    </message>
+    <message>
+        <source>3. Du prüfst die Vorschau und entscheidest selbst, ob du den Bericht sendest.</source>
+        <translation>3. Review the preview and decide whether to send the report.</translation>
+    </message>
+    <message>
+        <source>3. Du kannst die Vorschau prüfen. In diesem Build bleibt der Bericht auf deinem Gerät.</source>
+        <translation>3. Review the preview. In this build, the report stays on your device.</translation>
+    </message>
+    <message>
+        <source>Funktion zum Testen auswählen</source>
+        <translation>Choose a feature to test</translation>
+    </message>
+    <message>
+        <source>Zum Ausprobieren kannst du deinen aktuellen Wochenplan oder deine Fehlzeiten abrufen.</source>
+        <translation>Try it with your current weekly timetable or absence overview.</translation>
+    </message>
+    <message>
+        <source>Stunden- und Vertretungsplan</source>
+        <translation>Timetable and substitutions</translation>
+    </message>
+    <message>
+        <source>Fehlzeitenübersicht</source>
+        <translation>Absence overview</translation>
+    </message>
+    <message>
+        <source>Vertretungshinweise</source>
+        <translation>Substitution notices</translation>
+    </message>
+    <message>
+        <source>Eigene Endnoten</source>
+        <translation>My final grades</translation>
+    </message>
+    <message>
+        <source>Anfragen an dein Schulportal</source>
+        <translation>Requests to your school portal</translation>
+    </message>
+    <message>
+        <source>%1 von %2 Schritten abgeschlossen</source>
+        <translation>%1 of %2 steps complete</translation>
+    </message>
+    <message>
+        <source>Neue Vorschau erstellen</source>
+        <translation>Create another preview</translation>
+    </message>
+    <message>
+        <source>Vorschau erstellen</source>
+        <translation>Create preview</translation>
+    </message>
+    <message>
+        <source>Berichtsvorschau</source>
+        <translation>Report preview</translation>
+    </message>
+    <message>
+        <source>Empfänger %1. Beim Senden erhält der Betreiber diesen Bericht und kann deine IP-Adresse sehen.</source>
+        <translation>Send to %1. The operator receives this report and can see your IP address.</translation>
+    </message>
+    <message>
+        <source>In diesem Build ist kein Empfänger eingerichtet. Die Vorschau bleibt lokal.</source>
+        <translation>This build has no upload destination. The preview stays on this device.</translation>
+    </message>
+    <message>
+        <source>Ich habe den Bericht geprüft und möchte ihn senden.</source>
+        <translation>I reviewed the report and want to send it.</translation>
+    </message>
+    <message>
+        <source>Bericht senden</source>
+        <translation>Send report</translation>
+    </message>
+    <message>
+        <source>Löschcode kopieren</source>
+        <translation>Copy deletion code</translation>
+    </message>
+    <message>
+        <source>Vorschau schließen</source>
+        <translation>Close preview</translation>
+    </message>
+    <message>
+        <source>Gesendeten Bericht löschen</source>
+        <translation>Delete a sent report</translation>
+    </message>
+    <message>
+        <source>Gib den Löschcode aus deiner Berichtsvorschau ein.</source>
+        <translation>Enter the deletion code from your report preview.</translation>
+    </message>
+    <message>
+        <source>Löschcode</source>
+        <translation>Deletion code</translation>
+    </message>
+    <message>
+        <source>Bericht löschen</source>
+        <translation>Delete report</translation>
+    </message>
+    <message>
+        <source>Freiwillig direkt helfen</source>
+        <translation>Help directly (optional)</translation>
+    </message>
+    <message>
+        <source>Für die Entwicklung hilft ein von deiner Schule freigegebenes Testkonto mit Beispieldaten am meisten. In einem privaten Gespräch kannst du auch erklären, welche Funktion dir fehlt. Kontakt ist völlig freiwillig. Behalte persönliche Zugangsdaten, Anmeldecodes und Schulunterlagen für dich.</source>
+        <translation>A test account approved by your school and filled with sample data is the most useful way to help. You can also describe the missing feature in a private conversation. Contact is entirely optional. Keep personal sign-in details, verification codes and school records private.</translation>
+    </message>
+    <message>
+        <source>E-Mail an den Entwickler</source>
+        <translation>Email the developer</translation>
+    </message>
+    <message>
+        <source>Discord · %1</source>
+        <translation>Discord · %1</translation>
+    </message>
+    <message>
         <source>Für die Demo sind keine Noten eingetragen.</source>
         <translation>There are no grades in the demo.</translation>
     </message>
@@ -678,6 +1150,18 @@
         <translation>Reduce motion</translation>
     </message>
     <message>
+        <source>Einstellungen übertragen</source>
+        <translation>Transfer settings</translation>
+    </message>
+    <message>
+        <source>Sichere Sprache, Darstellung, Barrierefreiheit und Fachfarben in einer Datei. Melde dich auf dem neuen Gerät separat mit deinem Schulkonto an.</source>
+        <translation>Save your language, appearance, accessibility settings, and subject colors in one file. Sign in to your school account on the new device.</translation>
+    </message>
+    <message>
+        <source>Datei wird verarbeitet …</source>
+        <translation>Processing file…</translation>
+    </message>
+    <message>
         <source>Die Demo zeigt fiktive Daten.</source>
         <translation>The demo uses fictional data.</translation>
     </message>
@@ -722,12 +1206,16 @@
         <translation>Notify me about timetable changes</translation>
     </message>
     <message>
-        <source>Prüft deinen Stundenplan alle 5 Minuten, solange die App geöffnet ist und du angemeldet bist.</source>
-        <translation>Checks your timetable every 5 minutes while the app is open and you&apos;re signed in.</translation>
+        <source>Fehlzeitenänderungen melden</source>
+        <translation>Notify me of absence changes</translation>
     </message>
     <message>
-        <source>Prüft deinen Stundenplan alle 5 Minuten, solange Schulplan läuft und du angemeldet bist.</source>
-        <translation>Checks your timetable every 5 minutes while Schulplan is running and you&apos;re signed in.</translation>
+        <source>Prüft alle 5 Minuten auf ausgewählte Änderungen, solange die App geöffnet ist und du angemeldet bist.</source>
+        <translation>Checks for selected changes every 5 minutes while the app is open and you are signed in.</translation>
+    </message>
+    <message>
+        <source>Prüft alle 5 Minuten auf ausgewählte Änderungen, solange Planstunde läuft und du angemeldet bist.</source>
+        <translation>Checks for selected changes every 5 minutes while Planstunde is running and you are signed in.</translation>
     </message>
     <message>
         <source>Im Hintergrund weiter prüfen</source>
@@ -738,12 +1226,12 @@
         <translation>Sign in with your school account to start background monitoring.</translation>
     </message>
     <message>
-        <source>Ein dauerhafter Android-Hinweis zeigt die laufende Prüfung. Beende sie dort oder entferne Schulplan aus den zuletzt verwendeten Apps.</source>
-        <translation>Android shows an ongoing notification. Stop monitoring there or remove Schulplan from Recents.</translation>
+        <source>Ein dauerhafter Android-Hinweis zeigt die laufende Prüfung. Beende sie dort oder entferne Planstunde aus den zuletzt verwendeten Apps.</source>
+        <translation>Android shows an ongoing notification. Stop monitoring there or remove Planstunde from Recents.</translation>
     </message>
     <message>
-        <source>Beim Schließen des Fensters bleibt Schulplan in der Systemleiste. Dort kannst du das Fenster öffnen oder die Prüfung beenden.</source>
-        <translation>Closing the window keeps Schulplan in the system tray. Use the tray icon to reopen it or stop monitoring.</translation>
+        <source>Beim Schließen des Fensters bleibt Planstunde in der Systemleiste. Dort kannst du das Fenster öffnen oder die Prüfung beenden.</source>
+        <translation>Closing the window keeps Planstunde in the system tray. Use the tray icon to reopen it or stop monitoring.</translation>
     </message>
     <message>
         <source>Fenster schließen und weiter prüfen</source>
@@ -780,6 +1268,45 @@
     <message>
         <source>Letzten Fehler melden</source>
         <translation>Report last error</translation>
+    </message>
+</context>
+<context>
+    <name>Theme</name>
+    <message>
+        <source>Standard</source>
+        <translation>Default</translation>
+    </message>
+    <message>
+        <source>Rot</source>
+        <translation>Red</translation>
+    </message>
+    <message>
+        <source>Orange</source>
+        <translation>Orange</translation>
+    </message>
+    <message>
+        <source>Gold</source>
+        <translation>Gold</translation>
+    </message>
+    <message>
+        <source>Grün</source>
+        <translation>Green</translation>
+    </message>
+    <message>
+        <source>Petrol</source>
+        <translation>Teal</translation>
+    </message>
+    <message>
+        <source>Blau</source>
+        <translation>Blue</translation>
+    </message>
+    <message>
+        <source>Violett</source>
+        <translation>Purple</translation>
+    </message>
+    <message>
+        <source>Rosa</source>
+        <translation>Pink</translation>
     </message>
 </context>
 </TS>

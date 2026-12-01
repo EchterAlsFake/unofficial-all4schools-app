@@ -1,4 +1,4 @@
-"""Build Schulplan with the pinned Python 3.15 Android wheel pair."""
+"""Build Planstunde with the pinned Python 3.15 Android wheel pair."""
 
 import argparse
 import configparser
@@ -16,15 +16,17 @@ from zipfile import ZipFile
 from PySide6.QtGui import QImage, QPainter
 from PySide6.QtSvg import QSvgRenderer
 
-from mobile_inputs import QML_FILES, ROOT, patch_wheel, stage_app, verify_asset
+from all4schools import APP_NAME, BUNDLE_ID, __version__
+from mobile_inputs import QML_FILES, ROOT, patch_wheel, sha256, stage_app, verify_asset
 from patch_android_deploy import P4A_REVISION
-from android_runtime import ANDROID_ABIS, BOOTSTRAP_MODULES, select_android_wheel
+from android_runtime import ANDROID_ABIS, BOOTSTRAP_MODULES, qml_imports, select_android_wheel
 
 P4A_RUNTIME_PATCH = ROOT / "packaging" / "android" / "runtime.patch"
+PACKAGE_DOMAIN, _, PACKAGE_NAME = BUNDLE_ID.rpartition(".")
 
 
 def stage_launcher_assets(directory: Path) -> None:
-    logo = ROOT / "packaging/android/schulplan.svg"
+    logo = ROOT / "packaging/android/planstunde.svg"
     svg = ElementTree.parse(logo).getroot()
     namespace = {"svg": "http://www.w3.org/2000/svg"}
     background = svg.find("svg:rect", namespace).attrib["fill"]
@@ -101,11 +103,11 @@ def refresh_qt_cache(app: Path, wheel: Path, original: Path, abi: str) -> None:
     digest = fingerprint.hexdigest()
     if marker.is_file() and marker.read_text() == digest:
         return
-    install = platform / "build" / "python-installs" / "schulplan" / abi
+    install = platform / "build" / "python-installs" / PACKAGE_NAME / abi
     for package in (install / "PySide6", *install.glob("pyside6-*.dist-info")):
         if package.is_dir():
             shutil.rmtree(package)
-    libraries = platform / "build" / "libs_collections" / "schulplan" / abi
+    libraries = platform / "build" / "libs_collections" / PACKAGE_NAME / abi
     with ZipFile(original) as archive:
         for name in archive.namelist():
             member = Path(name)
@@ -113,11 +115,28 @@ def refresh_qt_cache(app: Path, wheel: Path, original: Path, abi: str) -> None:
                     or member.parent == Path("PySide6") and member.name.endswith(".abi3.so")
                     or member.name.startswith("libplugins_platforms_qtforandroid_")):
                 (libraries / member.name).unlink(missing_ok=True)
-    distribution = platform / "dists" / "schulplan"
+    distribution = platform / "dists" / PACKAGE_NAME
     if distribution.is_dir():
         shutil.rmtree(distribution)
     marker.parent.mkdir(parents=True, exist_ok=True)
     marker.write_text(digest)
+
+
+def prepare_android_wheel(original: Path, digest: str, target: Path, ndk: Path, abi: str) -> None:
+    imports = qml_imports(ROOT / path for path in QML_FILES.split(","))
+    inputs = [digest, abi, *sorted(imports)]
+    inputs.extend(sha256(Path(__file__).with_name(name)) for name in (
+        "build_android.py", "android_runtime.py", "mobile_inputs.py", "patch_qtasyncio.py",
+    ))
+    key = hashlib.sha256("\n".join(inputs).encode()).hexdigest()
+    marker = target.with_suffix(".sha256")
+    if marker.is_file() and target.is_file() and marker.read_text().split() == [key, sha256(target)]:
+        print(f"Reusing trimmed Qt wheel for {abi}", flush=True)
+        return
+    with ZipFile(original) as wheel:
+        include = select_android_wheel(wheel, imports, ndk, abi)
+    patch_wheel(original, target, include=include)
+    marker.write_text(f"{key} {sha256(target)}\n")
 
 
 def main() -> None:
@@ -145,14 +164,13 @@ def main() -> None:
 
     wheels = [args.wheels.resolve() / f"{name}-6.12.0-6.12.0-cp315-cp315-android_{args.arch}.whl"
               for name in ("pyside6", "shiboken6")]
-    for wheel in wheels:
-        verify_asset(wheel, ROOT / "packaging/android/wheels.sha256")
+    manifest = ROOT / "packaging/android/wheels.sha256"
+    digest = verify_asset(wheels[0], manifest)
+    verify_asset(wheels[1], manifest)
     working = ROOT / "build" / f"android-{args.arch}"
     patched = working / "inputs" / wheels[0].name
     abi = ANDROID_ABIS[args.arch]
-    with ZipFile(wheels[0]) as wheel:
-        include = select_android_wheel(wheel, (ROOT / path for path in QML_FILES.split(",")), args.ndk, abi)
-    patch_wheel(wheels[0], patched, include=include)
+    prepare_android_wheel(wheels[0], digest, patched, args.ndk, abi)
     app = working / "app"
     if not args.dry_run:
         refresh_qt_cache(app, patched, wheels[0], abi)
@@ -165,16 +183,16 @@ def main() -> None:
     )["package"]}
     requirements = ("certifi", "cffi", "cachetools", "cryptography", "curl-cffi", "eaf-base-api", "tenacity", "tzdata")
     config = configparser.ConfigParser()
-    config["app"] = {"title": "Schulplan", "project_dir": str(app), "input_file": str(app / "main.py"),
+    config["app"] = {"title": APP_NAME, "project_dir": str(app), "input_file": str(app / "main.py"),
                      "icon": str(branding / "icon.png"), "project_file": str(app / "pyproject.toml"),
                      "exec_directory": str(working)}
     config["python"] = {"python_path": sys.executable, "android_packages": "buildozer,cython==3.3.0"}
     config["qt"] = {"modules": ",".join(BOOTSTRAP_MODULES),
                     "qml_files": QML_FILES, "excluded_qml_plugins": ""}
     config["android"] = {
-        "package_name": "schulplan", "package_domain": "org.unofficialall4schools",
+        "package_name": PACKAGE_NAME, "package_domain": PACKAGE_DOMAIN,
         "ant_path": str(ant_root.resolve()),
-        "version": tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]["version"],
+        "version": __version__,
         "presplash": str(branding / "presplash.jpg"),
         "launcher_resources": str(branding / "res"),
         "requirements": ",".join([*(f"{name.replace('-', '_')}=={pins[name]}" for name in requirements),

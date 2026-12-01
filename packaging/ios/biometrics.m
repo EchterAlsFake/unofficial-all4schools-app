@@ -7,6 +7,7 @@
 #import <UserNotifications/UserNotifications.h>
 
 static NSString *const NoticeIdentifier = @"schulplan-timetable";
+static NSString *const AbsenceNoticeIdentifier = @"schulplan-absences";
 static atomic_int notice_permission = -1;
 
 @interface SchulplanNoticeDelegate : NSObject <UNUserNotificationCenterDelegate>
@@ -49,14 +50,16 @@ static PyObject *notice_status(PyObject *self, PyObject *unused)
 
 static PyObject *show_notice(PyObject *self, PyObject *args)
 {
-    const char *title, *message;
-    if (!PyArg_ParseTuple(args, "ss", &title, &message))
+    const char *title, *message, *kind = "timetable";
+    if (!PyArg_ParseTuple(args, "ss|s", &title, &message, &kind))
         return NULL;
     @autoreleasepool {
         UNMutableNotificationContent *content = [[UNMutableNotificationContent alloc] init];
         content.title = [NSString stringWithUTF8String:title];
         content.body = [NSString stringWithUTF8String:message];
-        UNNotificationRequest *request = [UNNotificationRequest requestWithIdentifier:NoticeIdentifier
+        NSString *identifier = [[NSString stringWithUTF8String:kind] isEqualToString:@"absences"]
+            ? AbsenceNoticeIdentifier : NoticeIdentifier;
+        UNNotificationRequest *request = [UNNotificationRequest requestWithIdentifier:identifier
                                                                                content:content trigger:nil];
         dispatch_async(dispatch_get_main_queue(), ^{
             [notice_center() addNotificationRequest:request withCompletionHandler:nil];
@@ -70,8 +73,9 @@ static PyObject *dismiss_notices(PyObject *self, PyObject *unused)
     @autoreleasepool {
         dispatch_async(dispatch_get_main_queue(), ^{
             UNUserNotificationCenter *center = UNUserNotificationCenter.currentNotificationCenter;
-            [center removePendingNotificationRequestsWithIdentifiers:@[NoticeIdentifier]];
-            [center removeDeliveredNotificationsWithIdentifiers:@[NoticeIdentifier]];
+            NSArray<NSString *> *identifiers = @[NoticeIdentifier, AbsenceNoticeIdentifier];
+            [center removePendingNotificationRequestsWithIdentifiers:identifiers];
+            [center removeDeliveredNotificationsWithIdentifiers:identifiers];
         });
     }
     Py_RETURN_NONE;

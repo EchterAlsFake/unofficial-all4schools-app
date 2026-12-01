@@ -7,7 +7,7 @@ import json
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 import pytest
 
-from all4schools.releases import InvalidRelease, ReleaseClient, verify_release
+from all4schools.releases import InvalidRelease, ReleaseClient, verify_release, version_key
 
 NOW = datetime.now(UTC)
 PACKAGE = b"demo installer"
@@ -16,7 +16,7 @@ PACKAGE = b"demo installer"
 def signed_release(**overrides):
     key = Ed25519PrivateKey.generate()
     claims = {
-        "filename": "Schulplan.exe", "version": "0.2.0", "platform": "windows", "arch": "x86_64",
+        "filename": "Planstunde.exe", "version": "0.2.0", "platform": "windows", "arch": "x86_64",
         "expires": (NOW + timedelta(days=1)).isoformat(),
         "sha256": hashlib.sha256(PACKAGE).hexdigest(), "size": len(PACKAGE),
     }
@@ -29,9 +29,16 @@ def signed_release(**overrides):
     return json.dumps(envelope).encode(), key.public_key().public_bytes_raw()
 
 
+def test_release_version_without_patch_number():
+    envelope, key = signed_release(version="1.0")
+    release = verify_release(envelope, key, "windows", "x86_64", NOW)
+    assert release.version == "1.0"
+    assert version_key("0.9.9") < version_key(release.version) == version_key("1.0.0") < version_key("1.0.1")
+
+
 @pytest.mark.parametrize("overrides", [
-    {"filename": "../Schulplan.exe"},
-    {"filename": "Schulplan.apk"},
+    {"filename": "../Planstunde.exe"},
+    {"filename": "Planstunde.apk"},
     {"expires": NOW.isoformat()},
     {"arch": "arm64"},
     {"size": True},
@@ -71,7 +78,7 @@ async def test_update_rollback_integrity_and_cleanup(tmp_path):
         async def open(self, method, url, *, timeout):
             assert method == "GET"
             assert timeout == 300
-            assert url.endswith("/packages/Schulplan.exe")
+            assert url.endswith("/packages/Planstunde.exe")
             yield response
 
     client.transport = InMemoryTransport()

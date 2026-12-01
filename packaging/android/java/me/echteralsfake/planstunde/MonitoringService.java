@@ -1,4 +1,4 @@
-package org.unofficialall4schools.schulplan;
+package me.echteralsfake.planstunde;
 
 import android.app.Activity;
 import android.app.Notification;
@@ -13,7 +13,7 @@ import android.os.IBinder;
 
 public final class MonitoringService extends Service {
     private static final String CHANNEL = "timetable-monitor";
-    private static final String STOP = "org.unofficialall4schools.schulplan.STOP_MONITOR";
+    private static final String STOP = "me.echteralsfake.planstunde.STOP_MONITOR";
     private static final int NOTICE = 2;
     private static volatile int state;
 
@@ -77,7 +77,7 @@ public final class MonitoringService extends Service {
         channel.setLockscreenVisibility(Notification.VISIBILITY_SECRET);
         getSystemService(NotificationManager.class).createNotificationChannel(channel);
 
-        Intent open = new Intent(this, SchulplanActivity.class);
+        Intent open = new Intent(this, PlanstundeActivity.class);
         open.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
         PendingIntent openAction = PendingIntent.getActivity(this, 0, open, PendingIntent.FLAG_IMMUTABLE);
         Intent stop = new Intent(this, MonitoringService.class).setAction(STOP);

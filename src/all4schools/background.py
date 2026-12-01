@@ -76,7 +76,7 @@ class DesktopMonitor:
         if self._window is None or not self._tray.isSystemTrayAvailable():
             return False
         self._menu.clear()
-        self._menu.addAction("Schulplan", self._show)
+        self._menu.addAction("Planstunde", self._show)
         self._menu.addAction(stop_label, self._stop)
         self._tray.setContextMenu(self._menu)
         self._tray.setToolTip(title)
@@ -96,7 +96,7 @@ class DesktopMonitor:
     def stop(self) -> None:
         if self._enabled:
             self._tray.hide()
-            self._tray.setToolTip("Schulplan")
+            self._tray.setToolTip("Planstunde")
             self._tray.setContextMenu(None)
             self._enabled = False
 

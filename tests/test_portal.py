@@ -16,6 +16,7 @@ from all4schools.portal import (
     StudentAccessUnavailable,
 )
 from all4schools.schools import LEGACY_PORTAL
+from all4schools.schema_reports import ABSENCES_ROUTE, SCHEDULE_ROUTE, STUDENT_SCOPE_ROUTE, valid_report
 from all4schools.student import DemoProvider, Lesson
 from all4schools.transport import RequestRejected
 
@@ -49,6 +50,13 @@ class PortalTransport:
         }
         self.failure = None
         self.schedule = SCHEDULE
+        self.semesters = [{"id": 10, "to": "2026-08-01"}]
+        self.absences = {"absencesDay": [], "absencesWeek": [], "absencesSemester": []}
+        self.absence_range = []
+        self.dashboard = {"widgets": "[]"}
+        self.school_year = {"schoolyearFrom": "2025-08-01", "schoolyearTo": "2026-07-31"}
+        self.exam_scope = self.school_year | {"subjectIds": [20]}
+        self.final_grades = []
 
     async def request_bytes(self, method, url, *, limit, payload=None, bearer=None):
         parsed = urlsplit(url)
@@ -65,9 +73,15 @@ class PortalTransport:
         responses = {
             "GetSchoolsAndSettingsForCurrentUser": [{"id": 5}, {"id": 8}],
             "GetUserInfo": {"favouriteSchoolId": 8},
-            "GetAll": [{"id": 10, "to": "2026-08-01"}],
+            "GetAll": self.semesters,
             "GetScheduleFilterData": self.filter_response,
             "GetScheduleCached": self.schedule,
+            "getAbsencesList": self.absences,
+            "getAbsencesTimes": self.absence_range,
+            "GetDashboardConfiguration": self.dashboard,
+            "getCurrentSchoolYear": self.school_year,
+            "getSubjectIdsForQpExam": self.exam_scope,
+            "GetSubjectsFinalGrade": self.final_grades,
         }
         response = responses[path]
         if isinstance(response, Exception):
@@ -110,6 +124,126 @@ async def test_sign_in_and_load_only_the_returned_student(transport):
     )
     await backend.timetable(date(2026, 7, 13))
     assert sum(call[1] == "GetScheduleFilterData" for call in transport.calls) == 1
+
+
+async def test_absence_overview_and_range_are_scoped_to_the_signed_in_student(transport):
+    transport.semesters = [{"id": 10, "to": "2099-12-31"}]
+    transport.filter_response["semesterTo"] = "2099-12-31"
+    record = {"id": 9, "lessonStart": "2026-07-06T06:00:00Z", "lessonEnd": "2026-07-06T06:45:00Z",
+              "subjectName": "Mathematik", "status": 1, "delayInMinutes": 8, "comment": "Stay private"}
+    transport.absences = {"absencesDay": [record], "absencesWeek": [record], "absencesSemester": [record]}
+    transport.absence_range = [record, record]
+    backend = await PortalTimetable.sign_in(TEST_PORTAL, "demo-account", "demo-password")
+    overview = await backend.absences(WEEK)
+    assert overview.semester_id == 10 and overview.day == overview.week == overview.semester
+    row, = overview.semester
+    assert row.starts.time() == time(8) and row.status == 1 and row.delay == 8
+    assert not hasattr(row, "comment")
+    assert transport.calls[-1] == (
+        "GET", "getAbsencesList", {"day": [WEEK.isoformat()], "schoolId": ["8"],
+                                  "certIncluded": ["true"], "delayIncluded": ["true"]}, None, TOKEN
+    )
+    assert await backend.absences_in_range(WEEK, WEEK) == overview.day
+    assert transport.calls[-1] == (
+        "GET", "getAbsencesTimes", {"from": [WEEK.isoformat()], "to": [WEEK.isoformat()], "schoolId": ["8"],
+                                   "certIncluded": ["true"], "delayIncluded": ["true"]}, None, TOKEN
+    )
+
+
+async def test_incomplete_absence_snapshot_is_an_error(transport):
+    backend = await PortalTimetable.sign_in(TEST_PORTAL, "demo-account", "demo-password")
+    transport.absences.pop("absencesSemester")
+    with pytest.raises(PortalDataError):
+        await backend.absences(WEEK)
+
+
+@pytest.mark.parametrize("view", ["summary", "list"])
+async def test_absence_day_summary_follows_the_dashboard_rules(transport, view):
+    transport.dashboard = {"widgets": json.dumps([{"widgets": [{
+        "id": "absenceStudent", "view": {"value": view}, "lessonsPerDay": "2",
+        "openStatus": {"value": "unexcused"}, "qpExamId": {"value": "42"},
+    }]}])}
+    record = {"lessonStart": "2026-07-06T08:00:00", "lessonEnd": "2026-07-06T08:45:00",
+              "type": 0, "subjectId": 20, "status": 0}
+    transport.absences["absencesSemester"] = [
+        record | {"id": 1}, record | {"id": 2, "status": 2}, record | {"id": 3, "status": 1},
+        record | {"id": 4, "type": 1, "delayInMinutes": 8}, record | {"id": 5, "subjectId": 21},
+    ]
+    backend = await PortalTimetable.sign_in(TEST_PORTAL, "demo-account", "demo-password")
+    overview = await backend.absences(WEEK)
+    rules = await backend.absence_summary_rules()
+    assert rules.school_year == (date(2025, 8, 1), date(2026, 7, 31))
+    assert rules.totals(overview.semester) == {"-1": (1, 1), "0": (0, 1), "1": (0, 1), "2": (1, 0)}
+    assert len(overview.semester) == 5
+    assert transport.calls[-2:] == [
+        ("GET", "GetDashboardConfiguration", {"schoolId": ["8"], "configId": ["null"]}, None, TOKEN),
+        ("GET", "getSubjectIdsForQpExam", {"schoolId": ["8"], "id": ["42"]}, None, TOKEN),
+    ]
+
+
+async def test_absence_day_summary_requires_a_school_rule_but_can_work_without_school_year_dates(transport):
+    transport.dashboard = {"widgets": [{"widgets": [{
+        "id": "absenceStudent", "view": {"value": "summary"}, "lessonsPerDay": "0",
+    }]}]}
+    backend = await PortalTimetable.sign_in(TEST_PORTAL, "demo-account", "demo-password")
+    assert await backend.absence_summary_rules() is None
+    transport.dashboard["widgets"][0]["widgets"][0]["lessonsPerDay"] = "4"
+    transport.school_year = RequestRejected(404)
+    rules = await backend.absence_summary_rules()
+    assert rules.lessons_per_day == 4 and rules.school_year is None
+    assert transport.calls[-1] == ("GET", "getCurrentSchoolYear", {"schoolId": ["8"]}, None, TOKEN)
+
+
+async def test_schema_report_only_queries_the_configured_student_widget(transport):
+    transport.semesters = [{"id": 10, "to": "2099-12-31"}]
+    transport.filter_response.update(semesterFrom="2000-01-01", semesterTo="2099-12-31")
+    transport.final_grades = [
+        {"subjectName": "Synthetic subject", "finalGrade": 2.5, "gradeHidden": False,
+         "sensitive name as a key": "test"},
+        {"finalGrade": None, "finalGradeRounded": "test"},
+    ]
+    backend = await PortalTimetable.sign_in(TEST_PORTAL, "demo-account", "demo-password")
+    with pytest.raises(StudentAccessUnavailable):
+        await backend.collect_schema("final-grades")
+    assert not any(call[1] == "GetSubjectsFinalGrade" for call in transport.calls)
+    transport.dashboard = {"widgets": json.dumps([{"widgets": [{"id": "gradeStudent"}]}])}
+    assert await backend.collect_schema("final-grades") == {
+        "finalGrade": ["null", "number"], "finalGradeRounded": ["string"],
+        "gradeHidden": ["boolean"], "subjectName": ["string"],
+    }
+    assert transport.calls[-1] == ("GET", "GetSubjectsFinalGrade", {"schoolId": ["8"]}, None, TOKEN)
+
+
+async def test_schema_lab_projects_the_current_schedule_and_absences(transport):
+    transport.semesters = [{"id": 10, "to": "2099-12-31"}]
+    transport.filter_response.update(semesterFrom="2000-01-01", semesterTo="2099-12-31")
+    transport.absences["absencesSemester"] = [{"subjectName": "Private class", "delayInMinutes": None,
+                                              "student identity as a key": 2}]
+    backend = await PortalTimetable.sign_in(TEST_PORTAL, "demo-account", "demo-password")
+    activity = []
+
+    def progress(*args):
+        activity.append(args)
+
+    schedule = await backend.collect_schema("timetable", progress)
+    assert schedule["lessons[].SubjectName"] == ["string"] and schedule["cancellation"] == ["array"]
+    assert transport.calls[-1][0:2] == ("POST", "GetScheduleCached")
+    assert transport.calls[-1][3]["studentId"] == 70
+    assert activity == [(STUDENT_SCOPE_ROUTE, "running", None), (STUDENT_SCOPE_ROUTE, "received", None),
+                        (SCHEDULE_ROUTE, "running", None), (SCHEDULE_ROUTE, "received", None)]
+    activity.clear()
+    absences = await backend.collect_schema("absences", progress)
+    assert absences == {"absencesDay": ["array"], "absencesWeek": ["array"], "absencesSemester": ["array"],
+                        "absencesSemester[].subjectName": ["string"], "absencesSemester[].delayInMinutes": ["null"]}
+    assert valid_report({"version": 1, "endpoint": "absences", "fields": absences}, local=True)
+    assert transport.calls[-1][0:2] == ("GET", "getAbsencesList")
+    assert activity == [(STUDENT_SCOPE_ROUTE, "cached", None), (ABSENCES_ROUTE, "running", None),
+                        (ABSENCES_ROUTE, "received", None)]
+    activity.clear()
+    transport.absences = RequestRejected(503)
+    with pytest.raises(RequestRejected):
+        await backend.collect_schema("absences", progress)
+    assert activity[-1] == (ABSENCES_ROUTE, "failed", 503)
 
 
 @pytest.mark.parametrize("filter_response", [

@@ -1,4 +1,4 @@
-"""Generate the Schulplan ARM64 Xcode project with the verified Python 3.15 kit."""
+"""Generate the Planstunde ARM64 Xcode project with the verified Python 3.15 kit."""
 
 import argparse
 import configparser
@@ -14,6 +14,7 @@ import subprocess
 import sys
 import tomllib
 
+from all4schools import APP_NAME, BUNDLE_ID, __version__
 from build_ios_native import prepare_native
 from mobile_inputs import QML_FILES, ROOT, patch_wheel, stage_app, verify_asset
 
@@ -36,22 +37,23 @@ def build_biometrics(xcframework: Path, vendor: Path) -> None:
 
 
 def stage_dependencies(vendor: Path, native: Path) -> None:
-    pins = {item["name"]: item["version"] for item in tomllib.loads(
+    pins = {item["name"]: item for item in tomllib.loads(
         (ROOT / "uv.lock").read_text()
     )["package"]}
-    pure = ("cachetools", "certifi", "eaf-base-api", "pycparser", "tenacity", "tzdata")
+    dependencies = ("cachetools", "certifi", "eaf-base-api", "pycparser", "tenacity", "tzdata",
+                    "cffi", "cryptography", "curl-cffi")
+    requirements = vendor.with_name("ios-vendor-requirements.txt")
+    requirements.write_text("\n".join(
+        f"{name}=={pins[name]['version']} "
+        + " ".join(f"--hash={wheel['hash']}" for wheel in pins[name]["wheels"])
+        for name in dependencies
+    ) + "\n", encoding="utf-8")
     subprocess.run(
-        ["uv", "pip", "install", "--no-deps", "--only-binary", ":all:",
-         "--target", str(vendor), *(f"{name}=={pins[name]}" for name in pure)],
+        ["uv", "pip", "install", "--no-deps", "--only-binary", ":all:", "--require-hashes",
+         "--target", str(vendor), "--requirements", str(requirements)],
         check=True,
     )
-    # The host installs the Python sources. Their native
-    # extensions are replaced with the device builds made by the iOS adapter.
-    subprocess.run(
-        ["uv", "pip", "install", "--no-deps", "--only-binary", ":all:", "--target", str(vendor),
-         f"cffi=={pins['cffi']}", f"cryptography=={pins['cryptography']}", f"curl-cffi=={pins['curl-cffi']}"],
-        check=True,
-    )
+    # Keep the host wheels' Python modules and replace their native code with the device extensions.
     for extension in vendor.rglob("*.so"):
         extension.unlink()
     host_dylibs = vendor / "curl_cffi" / ".dylibs"
@@ -72,7 +74,7 @@ def main() -> None:
     parser.add_argument("--inputs", type=Path, required=True, help="Verified release wheel and tool archives")
     parser.add_argument("--native", type=Path,
                         help="Use prebuilt device extensions instead of building them locally")
-    parser.add_argument("--bundle-id", default="org.unofficialall4schools.schulplan")
+    parser.add_argument("--bundle-id", default=BUNDLE_ID)
     args = parser.parse_args()
     if sys.platform != "darwin" or shutil.which("xcodebuild") is None:
         parser.error("Xcode on macOS is required")
@@ -109,13 +111,12 @@ def main() -> None:
     helper = working / "PySide6-to-iOS/scripts/patch-ios-deploy.py"
     subprocess.run([sys.executable, helper, "--python", sys.executable], check=True)
     subprocess.run([sys.executable, ROOT / "packaging/patch_ios_deploy.py"], check=True)
-    version = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]["version"]
     config = configparser.ConfigParser()
-    config["app"] = {"title": "Schulplan", "project_dir": str(app), "input_file": str(app / "main.py"),
+    config["app"] = {"title": APP_NAME, "project_dir": str(app), "input_file": str(app / "main.py"),
                      "icon": "", "project_file": str(app / "pyproject.toml")}
-    config["qt"] = {"modules": "Core,Gui,Network,OpenGL,Qml,Quick,QuickControls2",
+    config["qt"] = {"modules": "Core,Gui,Network,OpenGL,Qml,Quick,QuickControls2,QuickDialogs2",
                     "qml_files": QML_FILES}
-    config["ios"] = {"bundle_id": args.bundle_id, "deployment_target": "15.0", "version": version,
+    config["ios"] = {"bundle_id": args.bundle_id, "deployment_target": "15.0", "version": __version__,
                      "wheel_pyside": str(native_wheel), "wheel_shiboken": str(shiboken),
                      "xcframework_path": str(xcframework)}
     spec = app / "pysidedeploy.spec"
@@ -125,7 +126,7 @@ def main() -> None:
     subprocess.run([deploy, "-c", spec], cwd=app, check=True)
 
     output = app / "deployment" / "ios_arm64"
-    project = output / "Schulplan.xcodeproj" / "project.pbxproj"
+    project = output / f"{APP_NAME}.xcodeproj" / "project.pbxproj"
     text = project.read_text()
     pattern = r'(/\* Copy Python Packages \*/ = \{.*?shellScript = )("(?:\\.|[^"\\])*");'
     match = re.search(pattern, text, re.S)
@@ -146,7 +147,8 @@ def main() -> None:
     project.write_text(text[:match.start(2)] + json.dumps(shell) + text[match.end(2):])
     plist = output / "Info.plist"
     info = plistlib.loads(plist.read_bytes())
-    info.update(CFBundleShortVersionString=version, CFBundleVersion=version,
+    info.update(CFBundleDisplayName=APP_NAME, CFBundleIdentifier=args.bundle_id,
+                CFBundleShortVersionString=__version__, CFBundleVersion=__version__,
                 CFBundleLocalizations=["de", "en"],
                 NSFaceIDUsageDescription="Entsperre deinen gespeicherten Schulzugang mit Face ID.")
     plist.write_bytes(plistlib.dumps(info))

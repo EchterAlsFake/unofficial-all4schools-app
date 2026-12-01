@@ -1,4 +1,4 @@
-package org.unofficialall4schools.schulplan;
+package me.echteralsfake.planstunde;
 
 import android.Manifest;
 import android.app.Activity;
@@ -14,6 +14,8 @@ final class NativeNotifications {
     static final int REQUEST = 1764;
     private static final String CHANNEL = "timetable";
     private static final int NOTICE = 1;
+    private static final String ABSENCE_CHANNEL = "absences";
+    private static final int ABSENCE_NOTICE = 3;
     private static volatile Activity activity;
     private static volatile boolean requesting;
 
@@ -34,11 +36,7 @@ final class NativeNotifications {
             return -1;
         }
         NotificationManager manager = manager();
-        if (manager == null || !manager.areNotificationsEnabled()) {
-            return 0;
-        }
-        NotificationChannel channel = manager.getNotificationChannel(CHANNEL);
-        return channel == null || channel.getImportance() != NotificationManager.IMPORTANCE_NONE ? 1 : 0;
+        return manager != null && manager.areNotificationsEnabled() ? 1 : 0;
     }
 
     private static boolean request() {
@@ -61,18 +59,29 @@ final class NativeNotifications {
     }
 
     private static boolean show(String title, String body, String label) {
+        return show(title, body, label, CHANNEL, NOTICE);
+    }
+
+    private static boolean showAbsence(String title, String body, String label) {
+        return show(title, body, label, ABSENCE_CHANNEL, ABSENCE_NOTICE);
+    }
+
+    private static boolean show(String title, String body, String label, String channelId, int noticeId) {
         Activity owner = activity;
         NotificationManager manager = manager();
         if (owner == null || manager == null || status() != 1) {
             return false;
         }
-        NotificationChannel channel = new NotificationChannel(CHANNEL, label, NotificationManager.IMPORTANCE_DEFAULT);
+        NotificationChannel channel = new NotificationChannel(channelId, label, NotificationManager.IMPORTANCE_DEFAULT);
         channel.setLockscreenVisibility(Notification.VISIBILITY_SECRET);
         manager.createNotificationChannel(channel);
-        Intent open = new Intent(owner, SchulplanActivity.class);
+        if (manager.getNotificationChannel(channelId).getImportance() == NotificationManager.IMPORTANCE_NONE) {
+            return false;
+        }
+        Intent open = new Intent(owner, PlanstundeActivity.class);
         open.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
         PendingIntent action = PendingIntent.getActivity(owner, 0, open, PendingIntent.FLAG_IMMUTABLE);
-        Notification notification = new Notification.Builder(owner, CHANNEL)
+        Notification notification = new Notification.Builder(owner, channelId)
                 .setSmallIcon(android.R.drawable.ic_dialog_info)
                 .setContentTitle(title)
                 .setContentText(body)
@@ -80,7 +89,7 @@ final class NativeNotifications {
                 .setContentIntent(action)
                 .setAutoCancel(true)
                 .build();
-        manager.notify(NOTICE, notification);
+        manager.notify(noticeId, notification);
         return true;
     }
 
@@ -88,6 +97,7 @@ final class NativeNotifications {
         NotificationManager manager = manager();
         if (manager != null) {
             manager.cancel(NOTICE);
+            manager.cancel(ABSENCE_NOTICE);
         }
     }
 

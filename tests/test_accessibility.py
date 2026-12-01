@@ -1,20 +1,24 @@
 from contextlib import asynccontextmanager
 import asyncio
+import json
 from pathlib import Path
+from datetime import datetime, timedelta
 
 from PySide6.QtAsyncio import QAsyncioEventLoop
 from PySide6.QtCore import QObject, QPointF, QSettings, QTimer, Qt, QUrl
-from PySide6.QtGui import QAccessible, QGuiApplication
+from PySide6.QtGui import QAccessible, QColor, QGuiApplication
 from PySide6.QtQml import QQmlComponent, QQmlEngine, QQmlProperty
 from PySide6.QtQuick import QQuickItem
 from PySide6.QtTest import QTest
 import pytest
 
 from all4schools import transport
-from all4schools.app import AppState, run_gui
+from all4schools.app import AppState, SCHOOL_TZ, run_gui
 from all4schools.biometrics import BiometricError, BiometricVault, Result
+from all4schools.preferences import SUBJECT_COLORS
+from all4schools.schema_reports import report_requests
 from all4schools.schools import LEGACY_PORTAL
-from all4schools.student import DemoProvider
+from all4schools.student import AbsenceSummaryRules, DemoProvider
 from all4schools.vault import CredentialVault
 
 
@@ -339,6 +343,215 @@ def test_school_onboarding_supports_directory_and_manual_url(tmp_path):
     asyncio.run(check_picker(), loop_factory=lambda: QAsyncioEventLoop(app))
 
 
+def test_subject_colors_are_editable_across_days_and_languages(tmp_path):
+    app = QGuiApplication.instance() or QGuiApplication([])
+    app.setQuitOnLastWindowClosed(False)
+    path = str(tmp_path / "appearance.ini")
+    state = AppState(DemoProvider(), QSettings(path, QSettings.Format.IniFormat))
+
+    async def check_colors():
+        gui = asyncio.create_task(run_gui(app, state))
+        await asyncio.sleep(.14)
+        window, = app.topLevelWindows()
+        window.resize(320, 620)
+        state.chooseDay(0)
+        state.appearance.language = "en"
+        window.setProperty("page", 2)
+
+        def press(name):
+            control = find_item(window.contentItem(), name)
+            assert control is not None and control.isVisible()
+            control.forceActiveFocus(Qt.FocusReason.TabFocusReason)
+            QTest.keyClick(window, Qt.Key.Key_Space)
+
+        try:
+            press("subjectColorsSetting")
+            press("subjectColor-Biologie")  # Tuesday's subject is available on Monday.
+            assert find_item(window.contentItem(), "subjectSwatch-red").property("text") == "Red"
+            press("subjectSwatch-teal")
+            press("subjectColor-Physik")
+            press("subjectSwatch-blue")
+            assert window.findChild(QObject, "subjectColorsDialog").property("title") == "Subject colors"
+            QTest.keyClick(window, Qt.Key.Key_Escape)
+            window.setProperty("page", 0)
+            card = find_item(window.contentItem(), "cancelledLesson")
+            assert QAccessible.queryAccessibleInterface(card).text(QAccessible.Text.Name) == "Cancelled, Physics"
+            marker = find_item(card, "lessonSubjectColor")
+            assert marker.property("color").alpha() == 255
+            state.chooseDay(1)
+            assert (state.lessons[0]["subject"], state.lessons[0]["color"]) == ("Biology", "teal")
+            state.appearance.language = "de"
+            state.moveWeek(1)
+            await state._tasks["week"]
+            state.chooseDay(1)
+            assert (state.lessons[0]["subject"], state.lessons[0]["color"]) == ("Biologie", "teal")
+            window.setProperty("page", 2)
+            press("subjectColorsSetting")
+            press("subjectColor-Biologie")
+            press("subjectSwatch-default")
+            assert state.lessons[0]["color"] == ""
+        finally:
+            window.close()
+            assert await gui == 0
+
+    asyncio.run(check_colors(), loop_factory=lambda: QAsyncioEventLoop(app))
+    restored = AppState(DemoProvider(), QSettings(path, QSettings.Format.IniFormat))
+    assert restored.appearance.subject_color("", "Physik") == "blue"
+    assert restored.appearance.subject_color("", "Biologie") == ""
+    school = "https://school.example.test/"
+    assert restored.appearance.subject_color(school, "Physik") == ""
+    assert not restored.appearance.set_subject_color(school, "Physik", "invalid value")
+
+
+def test_absences_screen_has_localized_period_status_and_date_filters(tmp_path):
+    app = QGuiApplication.instance() or QGuiApplication([])
+    app.setQuitOnLastWindowClosed(False)
+    today = datetime.now(SCHOOL_TZ).date()
+
+    class DaySummaryProvider(DemoProvider):
+        async def absence_summary_rules(self):
+            return AbsenceSummaryRules(2, pending_as=2, school_year=(today - timedelta(days=30), today))
+
+    state = AppState(DaySummaryProvider(), QSettings(str(tmp_path / "appearance.ini"), QSettings.Format.IniFormat))
+
+    async def check_absences():
+        gui = asyncio.create_task(run_gui(app, state))
+        await asyncio.sleep(.14)
+        window, = app.topLevelWindows()
+        window.resize(320, 620)
+        state.appearance.language = "en"
+
+        def item(name):
+            return find_item(window.contentItem(), name)
+
+        def press(name):
+            control = item(name)
+            assert control is not None and control.isVisible() and control.isEnabled()
+            control.forceActiveFocus(Qt.FocusReason.TabFocusReason)
+            QTest.keyClick(window, Qt.Key.Key_Space)
+
+        try:
+            press("absencesTab")
+            pending_summary = state._tasks["absence-summary"]
+            await state._tasks["absences"]
+            await pending_summary
+            await asyncio.sleep(0)
+            page = item("absencesPage")
+            assert page.isVisible()
+            assert item("absenceStatus-0").property("text") == "Pending (1)"
+            assert item("absenceDayTotal").property("text") == "1 day"
+            press("absenceStatus-2")
+            assert item("absenceRow").property("status") == "Unexcused"
+            assert item("absenceDayTotal").property("text") == "1 day"
+            press("absencePeriod-day")
+            assert item("absenceRow") is None
+            assert item("absenceDayTotal").property("text") == "1 missed lesson"
+            press("absenceStatus--1")
+            assert item("absenceRow").property("status") == "Pending"
+            press("absencePeriod-range")
+            assert not item("applyAbsenceRange").isEnabled()
+            assert not item("absenceDaySummary").isVisible()
+            press("absenceSchoolYear")
+            await state._tasks["absences"]
+            assert len(state.absenceLists["range"]) == 3
+            assert item("absenceDayTotal").property("text") == "1 day"
+            item("absenceFrom").setProperty("text", today.isoformat())
+            item("absenceUntil").setProperty("text", (today - timedelta(days=1)).isoformat())
+            assert not item("applyAbsenceRange").isEnabled()
+            item("absenceUntil").setProperty("text", today.isoformat())
+            press("applyAbsenceRange")
+            await state._tasks["absences"]
+            assert state.absenceLists["range"][0]["subject"] == "Mathematics"
+            state._set_provider(None)
+            assert not page.isVisible() and state.absenceLists == {} and state.absenceSummary == {}
+        finally:
+            window.close()
+            assert await gui == 0
+
+    asyncio.run(check_absences(), loop_factory=lambda: QAsyncioEventLoop(app))
+
+
+def test_schema_lab_requires_an_explicit_preview_and_review(tmp_path):
+    app = QGuiApplication.instance() or QGuiApplication([])
+    app.setQuitOnLastWindowClosed(False)
+    events = []
+    started = asyncio.Event()
+    finish = asyncio.Event()
+
+    class StudentPortal(DemoProvider):
+        async def collect_schema(self, endpoint, progress):
+            events.append(endpoint)
+            (_, scope), (_, settings), (_, data) = report_requests(endpoint)
+            progress(scope, "cached", None)
+            progress(settings, "received", None)
+            progress(data, "running", None)
+            started.set()
+            await finish.wait()
+            progress(data, "received", None)
+            return {"Title": ["string"]}
+
+    class Receiver:
+        url = "https://reports.example.test/schema-reports"
+
+        async def send(self, report):
+            events.append(report)
+
+    state = AppState(DemoProvider(), QSettings(str(tmp_path / "appearance.ini"), QSettings.Format.IniFormat),
+                     schema_reports=Receiver())
+    state.provider = StudentPortal()
+    state.appearance.language = "en"
+
+    async def check_lab():
+        gui = asyncio.create_task(run_gui(app, state))
+        await asyncio.sleep(.14)
+        window, = app.topLevelWindows()
+        window.resize(320, 620)
+
+        def item(name):
+            return find_item(window.contentItem(), name)
+
+        def press(name):
+            control = item(name)
+            assert control is not None and control.isVisible() and control.isEnabled()
+            control.forceActiveFocus(Qt.FocusReason.TabFocusReason)
+            QTest.keyClick(window, Qt.Key.Key_Space)
+
+        try:
+            assert [entry["page"] for entry in QQmlProperty.read(window, "destinations").toVariant()] == [0, 3, 4, 2]
+            press("schemaLabTab")
+            assert item("schemaPrivacyWarning").property("text") == "A report can reveal private details."
+            assert not item("schemaPrepare").isVisible() and events == []
+            press("schemaEndpoint-replacement-notices")
+            assert item("schemaRequestPath-2").property("text") == "GET /api//api/ReplacementHints/GetForDashboardWidget"
+            assert item("schemaRequestStatus-2").property("text") == "Waiting"
+            assert events == []
+            press("schemaPrepare")
+            await asyncio.wait_for(started.wait(), .5)
+            assert item("schemaRequestStatus-0").property("text") == "Reused from this session"
+            assert item("schemaRequestStatus-2").property("text") == "Requesting…"
+            finish.set()
+            await state._tasks["schema-report"]
+            assert events == ["replacement-notices"]
+            assert item("schemaRequestStatus-2").property("text") == "Response received"
+            assert not item("schemaSend").isEnabled()
+            readout = json.loads(item("schemaPreview").property("text"))
+            assert readout["fields"] == {"Title": ["string"]}
+            state.sendSchemaReport(False)
+            assert "schema-report" not in state._tasks
+            press("schemaReviewConsent")
+            press("schemaSend")
+            await state._tasks["schema-report"]
+            assert events == ["replacement-notices", readout]
+            assert not item("schemaSend").isVisible()
+            state._set_provider(None)
+            assert state.schemaReport["preview"] == "" and item("schemaLabTab") is None
+        finally:
+            window.close()
+            assert await gui == 0
+
+    asyncio.run(check_lab(), loop_factory=lambda: QAsyncioEventLoop(app))
+
+
 def luminance(color):
     def linear(channel):
         return channel / 12.92 if channel <= 0.04045 else ((channel + 0.055) / 1.055) ** 2.4
@@ -377,6 +590,13 @@ def test_theme_text_and_control_contrast(dark, high_contrast, accent):
             assert all(color.isValid() for color in colors)
             first, second = sorted(map(luminance, colors))
             assert (second + 0.05) / (first + 0.05) >= minimum, (foreground, background)
+
+    subject_colors = theme.property("subjectColors").toVariant()
+    assert {color["value"] for color in subject_colors} == SUBJECT_COLORS
+    for shade in subject_colors:
+        for surface in ("card", "cancelledSurface", "changedSurface", "selection", "hover"):
+            first, second = sorted(map(luminance, (QColor(shade["ink"]), theme.property(surface))))
+            assert (second + 0.05) / (first + 0.05) >= 3, (shade["value"], surface)
 
 
 async def test_network_activity_tracks_parallel_requests_and_cancellation(tmp_path, monkeypatch):

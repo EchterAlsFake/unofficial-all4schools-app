@@ -12,9 +12,30 @@
     "source": "https://edith-stein-schulstiftung.a4.school/"
   },
   {
-    "name": "SIS Swiss International School Deutschland",
+    "name": "Freie Grundschule Clara Schumann Leipzig",
+    "url": "https://rahn.a4.school/",
+    "aliases": ["Rahn Education", "Grundschule Clara Schumann", "Clara-Schumann-Grundschule"],
+    "source": "https://rahn.education/freie-grundschule-clara-schumann-leipzig"
+  },
+  {
+    "name": "Internationales Stiftungsgymnasium Magdeburg",
+    "url": "https://stiftungsschulen.a4.school/",
+    "aliases": ["ISG Magdeburg", "Stiftungsschulen Magdeburg", "Stiftung Evangelische Jugendhilfe"],
+    "source": "https://stiftungsgymnasium.de/inside"
+  },
+  {
+    "name": "Semper Schulen",
+    "url": "https://semper.a4.school/",
+    "aliases": ["Semper Gymnasium Dresden", "Semper Gymnasium Dortmund", "Privatgymnasium Stadtkrone"],
+    "source": "https://portal.semper-schulen.de/"
+  },
+  {
+    "name": "SIS Swiss International School",
     "url": "https://sis.a4.school/",
-    "aliases": ["SIS Germany", "SIS Deutschland"],
-    "source": "https://swissinternationalschool.happyfox.net/kb/article/98-sis-deutschland-anmelden-bei-all4schools/"
+    "aliases": [
+      "SIS Germany", "SIS Deutschland", "Swiss International School Deutschland",
+      "SIS Switzerland", "SIS Schweiz", "Swiss International School Schweiz"
+    ],
+    "source": "https://swissinternationalschool.happyfox.net/kb/article/7-what%C2%B4s-new-in-coming-school-year-2021-2022-sis-ch-de/"
   }
 ]

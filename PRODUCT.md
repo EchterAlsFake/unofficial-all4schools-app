@@ -8,7 +8,7 @@ adaptive
 
 ## Users and purpose
 
-Schulplan is an independent Qt Quick application for students who use the Edith-Stein-Schulstiftung school portal. The common task is a quick check of the day’s lessons, room changes and cancellations, often on a phone before or between classes.
+Planstunde is an independent Qt Quick application for students who use All4Schools. The common task is a quick check of the day’s lessons, room changes and cancellations, often on a phone before or between classes. Students can select a school from the directory or enter its portal URL.
 
 ## Operating context
 

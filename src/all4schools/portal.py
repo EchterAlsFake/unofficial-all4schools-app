@@ -1,17 +1,17 @@
 """Read the signed-in student's timetable from the school portal."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, time, timedelta
 import json
 import re
 from urllib.parse import urlencode
-from zoneinfo import ZoneInfo
 
+from .schema_reports import (ABSENCES_ROUTE, DASHBOARD_ROUTE, ENDPOINTS, SCHEDULE_ROUTE, STUDENT_SCOPE_ROUTE,
+                             RequestProgress, project_fields)
 from .schools import normalize_portal
-from .student import Lesson
+from .student import SCHOOL_TZ, Absence, AbsenceOverview, AbsenceSummaryRules, Lesson
 from .transport import DirectTransport, RequestRejected
 
-SCHOOL_TZ = ZoneInfo("Europe/Berlin")
 _MAX_CONTEXT = 512 * 1024
 _MAX_TIMETABLE = 4 * 1024 * 1024
 _TOKEN = re.compile(r"[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+")
@@ -64,6 +64,13 @@ def positive_id(value: object) -> int:
     if type(value) is not int or value <= 0:
         raise PortalDataError("Expected a positive identifier")
     return value
+
+
+def optional_id(value: object) -> int | None:
+    try:
+        return positive_id(value)
+    except PortalDataError:
+        return None
 
 
 def local_datetime(value: object) -> datetime:
@@ -122,6 +129,46 @@ def decode_lessons(data: object, first_day: date, next_week: date) -> tuple[Less
     return tuple(result.values())
 
 
+def decode_absences(data: object) -> tuple[Absence, ...]:
+    result = {}
+    for record in records(data):
+        identifier = positive_id(record.get("id"))
+        starts = local_datetime(record.get("lessonStart"))
+        ends = local_datetime(record.get("lessonEnd"))
+        status = record.get("status")
+        delay = record.get("delayInMinutes")
+        if ends < starts or type(status) is not int:
+            raise PortalDataError("Invalid absence record")
+        if delay is not None and (type(delay) is not int or delay < 0):
+            raise PortalDataError("Invalid absence delay")
+        kind = record.get("type")
+        absence = Absence(
+            identifier, starts, ends, text_field(record, "subjectName"), status, delay,
+            kind if type(kind) is int else None, optional_id(record.get("subjectId")),
+        )
+        if identifier in result and result[identifier] != absence:
+            raise PortalDataError("Conflicting absence records")
+        result[identifier] = absence
+    return tuple(sorted(result.values(), key=lambda row: row.starts, reverse=True))
+
+
+def dashboard_widgets(data: dict):
+    widgets = data.get("widgets") or []
+    if isinstance(widgets, str):
+        widgets = json.loads(widgets)
+    for group in records(widgets):
+        yield from records(group.get("widgets") or [])
+
+
+def absence_summary_widget(data: dict) -> dict:
+    for widget in dashboard_widgets(data):
+        view = widget.get("view")
+        if (widget.get("id") == "absenceStudent" and isinstance(view, dict)
+                and view.get("value") in ("list", "summary") and optional_id(widget.get("lessonsPerDay"))):
+            return widget
+    return {}
+
+
 def decode_token(body: bytes) -> str:
     try:
         token = body.decode().strip()
@@ -134,7 +181,7 @@ def decode_token(body: bytes) -> str:
     return token
 
 
-def api_url(portal: str, path: str, **query: int) -> str:
+def api_url(portal: str, path: str, **query: int | str) -> str:
     # Match the portal's restUrl plus its leading-slash route.
     url = f"{portal}api/{path}"
     return f"{url}?{urlencode(query)}" if query else url
@@ -168,23 +215,34 @@ class PortalTimetable:
 
     async def _json(
         self, path: str, *, payload: dict | None = None,
-        limit: int = _MAX_CONTEXT, **query: int,
+        limit: int = _MAX_CONTEXT, progress: RequestProgress | None = None, **query: int | str,
     ) -> object:
         method = "POST" if payload is not None else "GET"
+        if progress:
+            progress(path, "running", None)
         try:
             body = await self._transport.request_bytes(
                 method, api_url(self._portal, path, **query), limit=limit, payload=payload, bearer=self._token,
             )
+            try:
+                result = json.loads(body)
+            except ValueError as exc:
+                raise PortalDataError("Expected a JSON response") from exc
         except RequestRejected as exc:
+            if progress:
+                progress(path, "failed", exc.status)
             if exc.status == 401:
                 raise SessionExpired from exc
             if exc.status == 403:
                 raise StudentAccessUnavailable from exc
             raise
-        try:
-            return json.loads(body)
-        except ValueError as exc:
-            raise PortalDataError("Expected a JSON response") from exc
+        except Exception:
+            if progress:
+                progress(path, "failed", None)
+            raise
+        if progress:
+            progress(path, "received", None)
+        return result
 
     async def _load_context(self) -> None:
         schools = records(await self._json("/Api/AppUser/GetSchoolsAndSettingsForCurrentUser"))
@@ -208,10 +266,12 @@ class PortalTimetable:
              for item in semesters), key=lambda item: item.ends,
         ))
 
-    async def _student_scope(self, semester_id: int) -> StudentScope:
+    async def _student_scope(self, semester_id: int, progress: RequestProgress | None = None) -> StudentScope:
         if semester_id in self._student_scopes:
+            if progress:
+                progress(STUDENT_SCOPE_ROUTE, "cached", None)
             return self._student_scopes[semester_id]
-        filters = object_data(await self._json("/api/Schedule/GetScheduleFilterData", semesterId=semester_id))
+        filters = object_data(await self._json(STUDENT_SCOPE_ROUTE, semesterId=semester_id, progress=progress))
         role = filters.get("userType")
         if type(role) is not int or role != 1:
             raise StudentAccessUnavailable
@@ -228,21 +288,113 @@ class PortalTimetable:
         self._student_scopes[semester_id] = scope
         return scope
 
+    def _semester_for(self, day: date) -> Semester | None:
+        return next((item for item in self._semesters if item.ends >= day), None)
+
     async def timetable(self, week_start: date) -> tuple[Lesson, ...]:
         next_week = week_start + timedelta(days=7)
-        semester = next((item for item in self._semesters if item.ends >= week_start), None)
+        semester = self._semester_for(week_start)
         if semester is None:
             return ()
         scope = await self._student_scope(semester.id)
         if scope.starts >= next_week or scope.ends < week_start:
             return ()
+        timetable = await self._schedule_response(scope, week_start)
+        return decode_lessons(timetable, week_start, next_week)
+
+    async def _schedule_response(
+        self, scope: StudentScope, week_start: date, progress: RequestProgress | None = None,
+    ) -> object:
         payload = {
             "schoolId": self._school_id,
             "studentId": scope.student_id,
             "from": to_wire_date(week_start),
-            "to": to_wire_date(next_week),
+            "to": to_wire_date(week_start + timedelta(days=7)),
             "getShortNames": False,
             "getAbsences": False,
         }
-        timetable = await self._json("/api/Schedule/GetScheduleCached", payload=payload, limit=_MAX_TIMETABLE)
-        return decode_lessons(timetable, week_start, next_week)
+        return await self._json(SCHEDULE_ROUTE, payload=payload, limit=_MAX_TIMETABLE, progress=progress)
+
+    async def absences(self, day: date) -> AbsenceOverview:
+        semester = self._semester_for(day)
+        if semester is None:
+            return AbsenceOverview((), (), (), None)
+        scope = await self._student_scope(semester.id)
+        dashboard = object_data(await self._absences_response(day))
+        return AbsenceOverview(
+            decode_absences(dashboard.get("absencesDay")), decode_absences(dashboard.get("absencesWeek")),
+            decode_absences(dashboard.get("absencesSemester")), semester.id if scope.starts <= day else None,
+        )
+
+    async def _absences_response(self, day: date, progress: RequestProgress | None = None) -> object:
+        return await self._json(ABSENCES_ROUTE, progress=progress,
+                                day=day.isoformat(), schoolId=self._school_id, certIncluded="true", delayIncluded="true")
+
+    async def absences_in_range(self, first: date, last: date) -> tuple[Absence, ...]:
+        semester = self._semester_for(datetime.now(SCHOOL_TZ).date())
+        if semester is None:
+            raise StudentAccessUnavailable
+        await self._student_scope(semester.id)
+        result = await self._json(
+            "/Api/DashboardSchedule/getAbsencesTimes", schoolId=self._school_id, limit=_MAX_TIMETABLE,
+            certIncluded="true", delayIncluded="true", **{"from": first.isoformat(), "to": last.isoformat()},
+        )
+        return decode_absences(result)
+
+    async def absence_summary_rules(self) -> AbsenceSummaryRules | None:
+        configuration = await self._dashboard_configuration()
+        widget = absence_summary_widget(configuration)
+        if not widget:
+            return None
+        pending = object_data(widget.get("openStatus") or {}).get("value")
+        rules = AbsenceSummaryRules(positive_id(widget["lessonsPerDay"]),
+                                    1 if pending == "excused" else 2 if pending == "unexcused" else None)
+        exam = object_data(widget.get("qpExamId") or {}).get("value")
+        if exam not in (None, ""):
+            scope = object_data(await self._json(
+                "/api/DashboardSchedule/getSubjectIdsForQpExam", id=positive_id(exam), schoolId=self._school_id,
+            ))
+            subjects = scope.get("subjectIds")
+            if not isinstance(subjects, list):
+                raise PortalDataError("Expected an array of subject identifiers")
+            rules = replace(rules, subject_ids=frozenset(map(positive_id, subjects)))
+        else:
+            try:
+                scope = object_data(await self._json(
+                    "/api/DashboardSchedule/getCurrentSchoolYear", schoolId=self._school_id,
+                ))
+            except Exception:
+                # The date shortcut is optional when no subject scope is required.
+                return rules
+        try:
+            first = local_datetime(scope.get("schoolyearFrom")).date()
+            last = local_datetime(scope.get("schoolyearTo")).date()
+        except PortalDataError:
+            return rules
+        return replace(rules, school_year=(first, last)) if first <= last else rules
+
+    async def _dashboard_configuration(self, progress: RequestProgress | None = None) -> dict:
+        return object_data(await self._json(
+            DASHBOARD_ROUTE, schoolId=self._school_id, configId="null", progress=progress,
+        ))
+
+    async def collect_schema(self, endpoint: str, progress: RequestProgress | None = None) -> dict[str, list[str]]:
+        target = ENDPOINTS[endpoint]
+        today = datetime.now(SCHOOL_TZ).date()
+        semester = self._semester_for(today)
+        if semester is None:
+            raise StudentAccessUnavailable
+        scope = await self._student_scope(semester.id, progress)
+        if not scope.starts <= today <= scope.ends:
+            raise StudentAccessUnavailable
+        if target.widget:
+            dashboard = await self._dashboard_configuration(progress)
+            if not any(widget.get("id") == target.widget for widget in dashboard_widgets(dashboard)):
+                raise StudentAccessUnavailable
+        if endpoint == "timetable":
+            response = await self._schedule_response(scope, today - timedelta(days=today.weekday()), progress)
+        elif endpoint == "absences":
+            response = await self._absences_response(today, progress)
+        else:
+            response = await self._json(target.route, schoolId=self._school_id, limit=256 * 1024, progress=progress)
+        return project_fields(endpoint, response)
