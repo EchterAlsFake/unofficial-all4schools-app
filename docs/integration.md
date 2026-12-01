@@ -1,10 +1,16 @@
 # All4Schools timetable connection
 
-Schulplan connects to the Edith-Stein-Schulstiftung portal. Enter the username and password for your own student account in the app. The app sends them over HTTPS directly to the school portal. It keeps the session token and timetable in memory and clears them when you sign out or close the app.
+Choose your school on the sign-in screen. If it is missing from the list, paste the address from your school's instructions or copy the browser sign-in URL. Schulplan uses the HTTPS host from that address and shows it before you enter credentials. Sign out and select the school row to change portals.
 
-The app uses the username and password flow identified in the portal's [sign-in client](https://edith-stein-schulstiftung.a4.school/Scripts/app/login/login-bundle.js). It loads your account's school and semester context before requesting the weekly timetable. Lesson times are shown in the school's timezone. Grades are available as fictional records in demo mode.
+Schulplan sends the credentials directly to the selected portal over HTTPS and keeps requests on that origin. It loads your account's school and semester context before requesting the weekly timetable. It keeps the session token and timetable in memory and clears them when you sign out or close the app. Timetable dates currently use the Europe/Berlin time zone.
 
-If the school requires additional verification or the portal rejects the sign-in, use **Schulportal öffnen**. If a session expires, the app takes you back to the sign-in screen.
+If the school requires another sign-in method or additional verification, use its portal in your browser. If a session expires, Schulplan returns to the sign-in screen.
+
+Schulplan keeps one saved account at a time. When you sign in to a different portal, the existing vault stays in place unless you choose to replace it. The original Edith-Stein-Schulstiftung vault format remains readable and is tied to that portal.
+
+## School directory
+
+To propose a school, open a pull request editing [schools.json](../src/all4schools/schools.json). Include the school's display name, its canonical HTTPS portal root, any search aliases, and a public school or provider page identifying the portal. Submit only public directory information. The app ships with reviewed entries, and the manual URL option is available for schools awaiting an entry.
 
 ## Verify locally
 

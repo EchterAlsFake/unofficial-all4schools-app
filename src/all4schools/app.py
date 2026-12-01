@@ -35,6 +35,7 @@ from .portal import (
 )
 from .preferences import Appearance
 from .releases import PACKAGE_SUFFIXES, ReleaseClient, version_key
+from .schools import SCHOOLS, normalize_portal, portal_host, school_name
 from .student import DemoProvider, StudentProvider, TimetableProvider
 from .transport import RequestRejected, network_observer
 from .vault import CredentialVault, VaultUnlockError, is_pin, unlock_secret_problem
@@ -79,7 +80,7 @@ class AppState(QObject):
         updates: ReleaseClient | None = None,
         reports: DiagnosticClient | None = None,
         *,
-        authenticate: Callable[[str, str], Awaitable[TimetableProvider]] | None = None,
+        authenticate: Callable[[str, str, str], Awaitable[TimetableProvider]] | None = None,
         vault: CredentialVault | None = None,
         biometrics: BiometricVault | None = None,
         notifier: Notifier | None = None,
@@ -101,6 +102,7 @@ class AppState(QObject):
         self._pending_login: tuple[TimetableProvider, str, str] | None = None
         self.provider: TimetableProvider | None = provider if authenticate is None else None
         self.settings = settings
+        self._school_portal = self.schoolUrlPreview(settings.value("school/portal", "", type=str)) or self.savedSchoolPortal
         self._appearance = Appearance(settings, self)
         android_files = os.environ.get("ANDROID_PRIVATE") if sys.platform == "android" else None
         self._display = DisplayOutline(Path(android_files) / "display-outline.json" if android_files else None, self)
@@ -236,6 +238,29 @@ class AppState(QObject):
     def loginAvailable(self):
         return self._authenticate is not None
 
+    @Property(str, notify=loginChanged)
+    def schoolPortal(self):
+        return self._school_portal
+
+    @Property(str, notify=loginChanged)
+    def schoolHost(self):
+        return portal_host(self._school_portal)
+
+    @Property(str, notify=loginChanged)
+    def schoolName(self):
+        return school_name(self._school_portal)
+
+    @Property("QVariantList", notify=loginChanged)
+    def schoolOptions(self):
+        choices = [dict(name=school["name"], url=school["url"], host=portal_host(school["url"]),
+                        search=" ".join([school["name"], school["url"], *school.get("aliases", [])]).casefold())
+                   for school in SCHOOLS]
+        saved = self.savedSchoolPortal
+        if saved and all(choice["url"] != saved for choice in choices):
+            host = portal_host(saved)
+            choices.insert(0, dict(name=host, url=saved, host=host, search=host.casefold()))
+        return choices
+
     @Property(bool, notify=loginChanged)
     def loginBusy(self):
         return self._active("login")
@@ -249,8 +274,20 @@ class AppState(QObject):
         return self.loginAvailable and self._vault is not None
 
     @Property(bool, notify=loginChanged)
-    def savedLogin(self):
+    def hasSavedAccount(self):
         return self.vaultAvailable and self._vault.exists
+
+    @Property(str, notify=loginChanged)
+    def savedSchoolPortal(self):
+        return self._vault.portal if self.vaultAvailable else ""
+
+    @Property(str, notify=loginChanged)
+    def savedSchoolName(self):
+        return school_name(self.savedSchoolPortal)
+
+    @Property(bool, notify=loginChanged)
+    def savedLogin(self):
+        return bool(self._school_portal and self._school_portal == self.savedSchoolPortal)
 
     @Property(bool, notify=loginChanged)
     def offerSavedLogin(self):
@@ -268,12 +305,16 @@ class AppState(QObject):
     def onboardingBiometrics(self):
         # A new enrollment uses the native store's only biometric key. Keep an
         # existing enrollment intact until the user explicitly saves an update.
-        return (self.offerSavedLogin and not self.biometricsEnabled
+        return (self.offerSavedLogin and not self.savedBiometrics
                 and self._biometrics is not None and self._biometrics.available)
 
     @Property(bool, notify=loginChanged)
+    def savedBiometrics(self):
+        return self.hasSavedAccount and self._biometrics is not None and self._biometrics.enabled
+
+    @Property(bool, notify=loginChanged)
     def biometricsEnabled(self):
-        return self.savedLogin and self._biometrics is not None and self._biometrics.enabled
+        return self.savedLogin and self.savedBiometrics
 
     @Property(bool, notify=loginChanged)
     def biometricFallback(self):
@@ -650,15 +691,37 @@ class AppState(QObject):
     def unlockSecretStatus(self, secret: str):
         return unlock_secret_problem(secret) or ("pin" if is_pin(secret) else "passphrase")
 
+    @Slot(str, result=str)
+    def schoolUrlPreview(self, value: str) -> str:
+        try:
+            return normalize_portal(value)
+        except ValueError:
+            return ""
+
+    @Slot(str, result=bool)
+    def selectSchool(self, value: str) -> bool:
+        if self.hasProvider or self.offerSavedLogin or self.loginBusy or self.biometricsBusy:
+            return False
+        portal = self.schoolUrlPreview(value)
+        if not portal:
+            return False
+        self._school_portal = portal
+        self.settings.setValue("school/portal", portal)
+        self._login_error = ""
+        self._vault_message = ""
+        self._biometric_fallback = False
+        self.loginChanged.emit()
+        return True
+
     @Slot(str, str)
     def signIn(self, username: str, password: str):
         username = username.strip()
-        if (self.loginAvailable and not self.hasProvider and not self.offerSavedLogin
+        if (self.loginAvailable and self._school_portal and not self.hasProvider and not self.offerSavedLogin
                 and not self.loginBusy and not self.biometricsBusy and username and password):
             self._login_error = ""
             self._biometric_fallback = False
             self._vault_message = ""
-            self._start("login", self._sign_in(username, password))
+            self._start("login", self._sign_in(self._school_portal, username, password))
 
     @Slot()
     def skipSavedLogin(self):
@@ -682,16 +745,19 @@ class AppState(QObject):
 
     async def _save_login(self, secret: str, biometric: bool) -> None:
         provider, username, password = self._pending_login
+        portal = self._school_portal
         try:
             if biometric:
-                encrypted, key = await asyncio.to_thread(self._vault.encrypt_for_biometrics, username, password, secret)
+                encrypted, key = await asyncio.to_thread(
+                    self._vault.encrypt_for_biometrics, username, password, secret, portal=portal,
+                )
                 del username, password, secret
                 await self._biometrics.enable(key, self._biometric_prompt(enrolling=True))
                 del key
             else:
-                encrypted = await asyncio.to_thread(self._vault.encrypt, username, password, secret)
+                encrypted = await asyncio.to_thread(self._vault.encrypt, username, password, secret, portal=portal)
                 del username, password, secret
-                if self.biometricsEnabled:
+                if self.savedBiometrics:
                     self._biometrics.remove()
             try:
                 self._vault.save(encrypted)
@@ -722,18 +788,18 @@ class AppState(QObject):
                 and not self.loginBusy and not self.biometricsBusy and secret):
             self._login_error = ""
             self._vault_message = ""
-            self._start("login", self._unlock_login(secret))
+            self._start("login", self._unlock_login(self._school_portal, secret))
 
-    async def _unlock_login(self, secret: str) -> None:
+    async def _unlock_login(self, portal: str, secret: str) -> None:
         try:
-            username, password = await asyncio.to_thread(self._vault.unlock, secret)
+            username, password = await asyncio.to_thread(self._vault.unlock, secret, portal=portal)
         except VaultUnlockError:
             self._login_error = QT_TRANSLATE_NOOP("AppState", "Der Tresor konnte nicht entsperrt werden. Prüfe deine PIN oder Passphrase oder melde dich mit dem Schulpasswort an.")
         except Exception:
             self._login_error = QT_TRANSLATE_NOOP("AppState", "Der gespeicherte Zugang konnte nicht gelesen werden.")
         else:
             del secret
-            await self._sign_in(username, password, unlocked=True)
+            await self._sign_in(portal, username, password, unlocked=True)
             return
         self.loginChanged.emit()
 
@@ -762,7 +828,7 @@ class AppState(QObject):
 
     async def _enable_biometrics(self, secret: str) -> None:
         try:
-            key = await asyncio.to_thread(self._vault.biometric_key, secret)
+            key = await asyncio.to_thread(self._vault.biometric_key, secret, portal=self._school_portal)
             del secret
             await self._biometrics.enable(key, self._biometric_prompt(enrolling=True))
         except VaultUnlockError:
@@ -791,12 +857,12 @@ class AppState(QObject):
         self._login_error = ""
         self._biometric_fallback = False
         self._vault_message = ""
-        self._start("login", self._unlock_biometrically())
+        self._start("login", self._unlock_biometrically(self._school_portal))
 
-    async def _unlock_biometrically(self) -> None:
+    async def _unlock_biometrically(self, portal: str) -> None:
         try:
             key = await self._biometrics.unlock(self._biometric_prompt(enrolling=False))
-            username, password = await asyncio.to_thread(self._vault.unlock_with_biometrics, key)
+            username, password = await asyncio.to_thread(self._vault.unlock_with_biometrics, key, portal=portal)
             del key
         except Exception as exc:
             self._biometric_fallback = True
@@ -811,7 +877,7 @@ class AppState(QObject):
             else:
                 self._login_error = QT_TRANSLATE_NOOP("AppState", "Biometrisches Entsperren ist gerade nicht verfügbar. Verwende deine PIN oder Passphrase.")
         else:
-            await self._sign_in(username, password, unlocked=True)
+            await self._sign_in(portal, username, password, unlocked=True)
         self.loginChanged.emit()
 
     @Slot()
@@ -830,9 +896,9 @@ class AppState(QObject):
             self._biometric_message = ""
         self.loginChanged.emit()
 
-    async def _sign_in(self, username: str, password: str, *, unlocked: bool = False) -> None:
+    async def _sign_in(self, portal: str, username: str, password: str, *, unlocked: bool = False) -> None:
         try:
-            provider = await self._authenticate(username, password)
+            provider = await self._authenticate(portal, username, password)
         except (AuthenticationRejected, SessionExpired):
             self._login_error = (
                 QT_TRANSLATE_NOOP("AppState", "Das Schulportal hat den gespeicherten Zugang abgelehnt. Melde dich mit deinem aktuellen Schulpasswort an.")
@@ -849,6 +915,8 @@ class AppState(QObject):
         except Exception:
             self._login_error = QT_TRANSLATE_NOOP("AppState", "Die Anmeldung konnte nicht abgeschlossen werden.")
         else:
+            if self._school_portal != portal:
+                return
             if self.vaultAvailable and not unlocked:
                 self._pending_login = (provider, username, password)
             else:

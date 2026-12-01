@@ -259,6 +259,38 @@ ApplicationWindow {
         }
     }
 
+    component SchoolChoice: AppButton {
+        id: choice
+        required property string host
+        Layout.fillWidth: true
+        Accessible.description: host !== text ? host : ""
+        contentItem: RowLayout {
+            spacing: 10
+            ColumnLayout {
+                Layout.fillWidth: true
+                spacing: 3
+                Label {
+                    Layout.fillWidth: true
+                    text: choice.text
+                    color: choice.enabled ? theme.ink : theme.muted
+                    font: choice.font
+                    wrapMode: Text.Wrap
+                    textFormat: Text.PlainText
+                    Accessible.ignored: true
+                }
+                Body {
+                    Layout.fillWidth: true
+                    visible: choice.host !== choice.text
+                    text: choice.host
+                    wrapMode: Text.Wrap
+                    textFormat: Text.PlainText
+                    Accessible.ignored: true
+                }
+            }
+            Glyph { name: "next"; ink: theme.muted }
+        }
+    }
+
     component AppScroll: ScrollView {
         id: viewport
         clip: true
@@ -361,7 +393,9 @@ ApplicationWindow {
         width: Math.min(parent.width - 32, 420)
         modal: true
         padding: 16
-        title: qsTr("Gespeicherten Zugang löschen?")
+        title: window.backend.savedSchoolName
+               ? qsTr("Gespeicherten Zugang für %1 löschen?").arg(window.backend.savedSchoolName)
+               : qsTr("Gespeicherten Zugang löschen?")
         background: Rectangle {
             radius: 14
             color: theme.card
@@ -1078,6 +1112,8 @@ ApplicationWindow {
                     property bool useSchoolPassword: false
                     property bool useVaultSecret: false
                     property string saveMethod: ""
+                    property bool switchingSchool: false
+                    readonly property bool choosingSchool: switchingSchool || !window.backend.schoolPortal
                     readonly property bool offering: window.backend.offerSavedLogin
                     readonly property bool choosing: offering && saveMethod === ""
                     readonly property bool saving: offering && !choosing
@@ -1093,7 +1129,8 @@ ApplicationWindow {
                     Layout.fillWidth: true
                     Layout.maximumWidth: 444
                     Layout.topMargin: window.railLayout ? 48 : 16
-                    implicitHeight: signInForm.implicitHeight + (window.railLayout ? 48 : 0)
+                    implicitHeight: (choosingSchool ? schoolPicker.implicitHeight : signInForm.implicitHeight)
+                                    + (window.railLayout ? 48 : 0)
                     radius: 12
                     color: window.railLayout ? theme.card : "transparent"
                     border.color: window.railLayout ? theme.divider : "transparent"
@@ -1106,6 +1143,7 @@ ApplicationWindow {
                             useSchoolPassword = false
                             useVaultSecret = false
                             saveMethod = ""
+                            switchingSchool = false
                         }
                     }
 
@@ -1140,6 +1178,17 @@ ApplicationWindow {
                         signInButton.forceActiveFocus()
                     }
 
+                    function changeSchool() {
+                        username.clear()
+                        password.clear()
+                        clearUnlockFields()
+                        useSchoolPassword = false
+                        useVaultSecret = false
+                        schoolPicker.manual = false
+                        switchingSchool = true
+                        scroll.scrollToTop()
+                    }
+
                     Shortcut {
                         sequence: "Escape"
                         enabled: signInCard.visible && signInCard.saving && !window.backend.loginBusy
@@ -1147,7 +1196,7 @@ ApplicationWindow {
                     }
 
                     function submit() {
-                        if (!signInButton.enabled)
+                        if (choosingSchool || !signInButton.enabled)
                             return
                         if (choosing) {
                             saveMethod = window.backend.onboardingBiometrics ? "biometric" : "secret"
@@ -1185,7 +1234,133 @@ ApplicationWindow {
                     }
 
                     ColumnLayout {
+                        id: schoolPicker
+                        objectName: "schoolPicker"
+                        property bool manual: false
+                        readonly property string query: schoolSearch.text.trim().toLowerCase()
+                        readonly property var matches: manual ? [] : window.backend.schoolOptions.filter(
+                            school => school.search.includes(query))
+                        readonly property string preview: window.backend.schoolUrlPreview(schoolUrl.text)
+                        visible: signInCard.choosingSchool
+                        anchors.fill: parent
+                        anchors.margins: window.railLayout ? 24 : 0
+                        spacing: 10
+
+                        function select(value) {
+                            if (!window.backend.selectSchool(value))
+                                return
+                            Qt.inputMethod.hide()
+                            schoolSearch.clear()
+                            schoolUrl.clear()
+                            manual = false
+                            signInCard.switchingSchool = false
+                            scroll.scrollToTop()
+                        }
+
+                        AppButton {
+                            visible: schoolPicker.manual || !!window.backend.schoolPortal
+                            quiet: true
+                            text: schoolPicker.manual ? qsTr("Zur Schulliste") : qsTr("Zurück zur Anmeldung")
+                            onClicked: {
+                                Qt.inputMethod.hide()
+                                if (schoolPicker.manual)
+                                    schoolPicker.manual = false
+                                else
+                                    signInCard.switchingSchool = false
+                                scroll.scrollToTop()
+                            }
+                        }
+                        Heading {
+                            Layout.fillWidth: true
+                            text: schoolPicker.manual ? qsTr("Schulportal eingeben") : qsTr("Schule auswählen")
+                        }
+                        LoginField {
+                            id: schoolSearch
+                            objectName: "schoolSearch"
+                            Layout.fillWidth: true
+                            visible: !schoolPicker.manual
+                            placeholderText: qsTr("Schule suchen")
+                            Accessible.name: placeholderText
+                            maximumLength: 160
+                        }
+                        Repeater {
+                            model: schoolPicker.matches
+                            SchoolChoice {
+                                required property var modelData
+                                objectName: "school-" + modelData.host
+                                text: modelData.name
+                                host: modelData.host
+                                active: modelData.url === window.backend.schoolPortal
+                                onClicked: schoolPicker.select(modelData.url)
+                            }
+                        }
+                        Body {
+                            Layout.fillWidth: true
+                            visible: !schoolPicker.manual && schoolPicker.matches.length === 0
+                            text: qsTr("Keine Schule gefunden.")
+                        }
+                        AppButton {
+                            objectName: "manualSchool"
+                            Layout.fillWidth: true
+                            visible: !schoolPicker.manual
+                            text: qsTr("Portaladresse manuell eingeben")
+                            onClicked: {
+                                schoolPicker.manual = true
+                                scroll.scrollToTop()
+                                schoolUrl.forceActiveFocus()
+                            }
+                        }
+                        Body {
+                            Layout.fillWidth: true
+                            visible: schoolPicker.manual
+                            text: qsTr("Gib die All4Schools-Adresse ein, die deine Schule dir gegeben hat.")
+                        }
+                        Label {
+                            id: schoolUrlLabel
+                            visible: schoolPicker.manual
+                            color: theme.ink
+                            text: qsTr("Portaladresse")
+                            Accessible.labelFor: schoolUrl
+                        }
+                        LoginField {
+                            id: schoolUrl
+                            objectName: "schoolUrl"
+                            Layout.fillWidth: true
+                            visible: schoolPicker.manual
+                            placeholderText: "https://schule.a4.school"
+                            Accessible.name: schoolUrlLabel.text
+                            Accessible.description: schoolUrlFeedback.visible ? schoolUrlFeedback.text : ""
+                            maximumLength: 2048
+                            inputMethodHints: Qt.ImhUrlCharactersOnly | Qt.ImhNoPredictiveText | Qt.ImhNoAutoUppercase
+                            onAccepted: {
+                                if (schoolPicker.preview)
+                                    schoolPicker.select(schoolPicker.preview)
+                            }
+                        }
+                        Body {
+                            id: schoolUrlFeedback
+                            objectName: "schoolUrlFeedback"
+                            Layout.fillWidth: true
+                            visible: schoolPicker.manual && schoolUrl.text.trim().length > 0
+                            text: schoolPicker.preview || qsTr("Gib einen vollständigen Hostnamen oder eine HTTPS-Adresse ein.")
+                            textFormat: Text.PlainText
+                            color: schoolPicker.preview ? theme.muted : theme.cancelledInk
+                            wrapMode: Text.Wrap
+                        }
+                        AppButton {
+                            objectName: "useSchoolUrl"
+                            Layout.fillWidth: true
+                            visible: schoolPicker.manual
+                            primary: true
+                            enabled: !!schoolPicker.preview
+                            text: qsTr("Portal verwenden")
+                            onClicked: schoolPicker.select(schoolPicker.preview)
+                        }
+                    }
+
+                    ColumnLayout {
                         id: signInForm
+                        visible: !signInCard.choosingSchool
                         anchors.fill: parent
                         anchors.margins: window.railLayout ? 24 : 0
                         spacing: 10
@@ -1204,22 +1379,34 @@ ApplicationWindow {
                                   : signInCard.saving ? (signInCard.saveMethod === "biometric"
                                       ? qsTr("PIN oder Passphrase als Ersatz") : qsTr("PIN oder Passphrase festlegen"))
                                   : signInCard.choosing ? (window.backend.savedLogin ? qsTr("Gespeicherten Zugang aktualisieren?")
+                                      : window.backend.hasSavedAccount ? qsTr("Gespeicherten Zugang ersetzen?")
                                       : qsTr("Zugang auf diesem Gerät speichern?"))
                                   : qsTr("Mit Schulkonto anmelden")
                         }
+                        SchoolChoice {
+                            objectName: "changeSchool"
+                            visible: !signInCard.offering
+                            enabled: !window.backend.loginBusy && !window.backend.biometricsBusy
+                            text: window.backend.schoolName
+                            host: window.backend.schoolHost
+                            Accessible.name: qsTr("Schule ändern (%1)").arg(text)
+                            onClicked: signInCard.changeSchool()
+                        }
                         Body {
                             Layout.fillWidth: true
-                            visible: !signInCard.biometricFirst
+                            visible: !signInCard.biometricFirst && !signInCard.enteringCredentials
                             text: signInCard.unlocking ? qsTr("Gib deine PIN oder Passphrase für dieses Gerät ein.")
                                   : signInCard.saving ? (signInCard.saveMethod === "biometric"
                                       ? qsTr("Damit kannst du deinen Zugang entsperren, wenn Biometrie nicht verfügbar ist.")
                                       : qsTr("Beim nächsten Öffnen entsperrst du deinen Zugang damit."))
-                                  : signInCard.choosing ? qsTr("Wenn du deinen Zugang speicherst, bleiben Benutzername und Schulpasswort verschlüsselt auf diesem Gerät.")
-                                  : qsTr("Edith-Stein-Schulstiftung")
+                                  : window.backend.hasSavedAccount && !window.backend.savedLogin
+                                      ? qsTr("Der gespeicherte Zugang für %1 wird durch den neuen Zugang ersetzt.")
+                                          .arg(window.backend.savedSchoolName || qsTr("eine andere Schule"))
+                                      : qsTr("Wenn du deinen Zugang speicherst, bleiben Benutzername und Schulpasswort verschlüsselt auf diesem Gerät.")
                         }
                         Body {
                             Layout.fillWidth: true
-                            visible: signInCard.choosing && window.backend.biometricsEnabled
+                            visible: signInCard.choosing && window.backend.savedBiometrics
                             text: qsTr("Nach dem Aktualisieren kannst du biometrisches Entsperren in den Einstellungen erneut einrichten.")
                         }
                         Label {
@@ -1392,7 +1579,7 @@ ApplicationWindow {
                             Layout.fillWidth: true
                             enabled: !window.backend.loginBusy
                             quiet: true
-                            text: window.backend.savedLogin ? qsTr("Bisherigen gespeicherten Zugang behalten")
+                            text: window.backend.hasSavedAccount ? qsTr("Bisherigen gespeicherten Zugang behalten")
                                   : qsTr("Ohne Speichern fortfahren")
                             onClicked: window.backend.skipSavedLogin()
                         }
@@ -1665,9 +1852,20 @@ ApplicationWindow {
                                 Layout.bottomMargin: 6
                                 text: window.backend.hasProvider
                                       ? (window.backend.demoMode ? qsTr("Die Demo zeigt fiktive Daten.")
-                                         : qsTr("Angemeldet am Schulportal der Edith-Stein-Schulstiftung."))
-                                      : window.backend.savedLogin ? qsTr("Auf diesem Gerät ist ein Zugang gespeichert.")
-                                        : qsTr("Edith-Stein-Schulstiftung")
+                                         : qsTr("Angemeldet bei %1.").arg(window.backend.schoolName))
+                                      : window.backend.hasSavedAccount ? (window.backend.savedSchoolName
+                                         ? qsTr("Zugang für %1 gespeichert.").arg(window.backend.savedSchoolName)
+                                         : qsTr("Auf diesem Gerät ist ein Zugang gespeichert."))
+                                      : window.backend.schoolName || qsTr("Schule noch nicht ausgewählt.")
+                                textFormat: Text.PlainText
+                            }
+                            Body {
+                                Layout.fillWidth: true
+                                Layout.leftMargin: 8
+                                Layout.rightMargin: 8
+                                visible: window.backend.hasProvider && !!window.backend.savedSchoolName && !window.backend.savedLogin
+                                text: qsTr("Zugang für %1 gespeichert.").arg(window.backend.savedSchoolName)
+                                textFormat: Text.PlainText
                             }
                             SettingAction {
                                 visible: window.backend.loginAvailable && window.backend.hasProvider
@@ -1675,7 +1873,7 @@ ApplicationWindow {
                                 trailingGlyph: "next"
                                 onClicked: window.backend.signOut()
                             }
-                            SettingDivider { visible: window.backend.savedLogin && window.backend.hasProvider }
+                            SettingDivider { visible: window.backend.hasSavedAccount && window.backend.hasProvider }
                             SettingAction {
                                 objectName: "biometricSetting"
                                 visible: window.backend.biometricsAvailable || window.backend.biometricsEnabled
@@ -1691,7 +1889,7 @@ ApplicationWindow {
                             SettingDivider { visible: window.backend.biometricsAvailable || window.backend.biometricsEnabled }
                             SettingAction {
                                 objectName: "forgetSavedLogin"
-                                visible: window.backend.savedLogin
+                                visible: window.backend.hasSavedAccount
                                 enabled: !window.backend.loginBusy && !window.backend.biometricsBusy
                                 text: qsTr("Gespeicherten Zugang löschen")
                                 destructive: true

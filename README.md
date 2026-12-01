@@ -1,6 +1,6 @@
 # Unofficial All4Schools client
 
-An independent, mobile-first student app built with Python 3.15, asyncio, and Qt Quick. Sign in with your Edith-Stein-Schulstiftung account to load your weekly timetable.
+An independent, mobile-first student app built with Python 3.15, asyncio, and Qt Quick. Choose your school or enter its All4Schools portal address, then sign in with your student account to load your weekly timetable. [School directory and contributions](docs/integration.md#school-directory)
 
 Settings offers German and English, light and dark themes, purple, blue and teal accents, high contrast, and reduced motion. Cancelled and changed lessons have distinct labels. The edge glow shows network activity and stays static with reduced motion.
 
@@ -12,7 +12,7 @@ When biometrics are enabled for a saved account, Schulplan prompts once when you
 
 iOS supports Face ID and Touch ID. On Android, the phone must rate the fingerprint or face sensor as Class 3 to authorize the vault's Keystore key. [Android biometric security classes](https://source.android.com/docs/security/features/biometric)
 
-The app encrypts the username and school password in a local vault using Argon2id and AES-256-GCM. Choose random digits for a PIN, since a copy of the vault allows offline guesses. Biometric unlock protects a copy of the vault key with the Android Keystore or iOS Keychain. When you unlock the vault, Schulplan sends your school credentials directly to the school portal over HTTPS.
+The app encrypts the username and school password in a local vault using Argon2id and AES-256-GCM. Choose random digits for a PIN, since a copy of the vault allows offline guesses. Biometric unlock protects a copy of the vault key with the Android Keystore or iOS Keychain. The saved account stays tied to its portal. You can sign in to a different school without replacing your saved account.
 
 Remove saved sign-in in Settings to delete the local vault or start over after forgetting the PIN or passphrase. Schulplan stores the vault locally until you remove it. Android uses its no-backup directory and iOS marks the vault directory as excluded from backups. Desktop backup tools may copy the encrypted file.
 

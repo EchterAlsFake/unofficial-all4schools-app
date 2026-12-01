@@ -13,6 +13,7 @@ import pytest
 from all4schools import transport
 from all4schools.app import AppState, run_gui
 from all4schools.biometrics import BiometricError, BiometricVault, Result
+from all4schools.schools import LEGACY_PORTAL
 from all4schools.student import DemoProvider
 from all4schools.vault import CredentialVault
 
@@ -115,7 +116,8 @@ def test_saved_login_shows_validation_and_signed_out_navigation(tmp_path, mobile
     settings = QSettings(str(tmp_path / "appearance.ini"), QSettings.Format.IniFormat)
     requests = []
 
-    async def authenticate(username, password):
+    async def authenticate(origin, username, password):
+        assert origin == LEGACY_PORTAL
         requests.append(username)
         return DemoProvider()
 
@@ -128,6 +130,7 @@ def test_saved_login_shows_validation_and_signed_out_navigation(tmp_path, mobile
     state = AppState(DemoProvider(), settings, authenticate=authenticate,
                      vault=CredentialVault(tmp_path / "saved.vault"),
                      biometrics=BiometricVault(tmp_path / "biometric", Device()) if mobile else None)
+    assert state.selectSchool(LEGACY_PORTAL)
 
     async def check_form():
         gui = asyncio.create_task(run_gui(app, state))
@@ -240,7 +243,8 @@ def test_saved_biometric_login_prompts_once_on_startup(tmp_path, outcome):
                 raise BiometricError(outcome)
             return key
 
-    async def authenticate(username, password):
+    async def authenticate(origin, username, password):
+        assert origin == LEGACY_PORTAL
         requests.append((username, password))
         return DemoProvider()
 
@@ -275,6 +279,64 @@ def test_saved_biometric_login_prompts_once_on_startup(tmp_path, outcome):
             assert await gui == 0
 
     asyncio.run(check_startup(), loop_factory=lambda: QAsyncioEventLoop(app))
+
+
+def test_school_onboarding_supports_directory_and_manual_url(tmp_path):
+    app = QGuiApplication.instance() or QGuiApplication([])
+    app.setQuitOnLastWindowClosed(False)
+    settings = QSettings(str(tmp_path / "appearance.ini"), QSettings.Format.IniFormat)
+    calls = []
+
+    async def authenticate(portal, username, password):
+        calls.append((portal, username, password))
+        return DemoProvider()
+
+    state = AppState(DemoProvider(), settings, authenticate=authenticate)
+
+    async def check_picker():
+        gui = asyncio.create_task(run_gui(app, state))
+        await asyncio.sleep(.14)
+        window, = app.topLevelWindows()
+        window.setWidth(340)
+        window.setHeight(700)
+
+        def item(name):
+            return find_item(window.contentItem(), name)
+
+        def press(name):
+            control = item(name)
+            assert control.isVisible() and control.isEnabled()
+            control.forceActiveFocus()
+            QTest.keyClick(window, Qt.Key.Key_Space)
+
+        try:
+            assert item("schoolPicker").isVisible() and not item("portalUsername").isVisible()
+            item("schoolSearch").setProperty("text", "Liborius")
+            assert item("school-sis.a4.school") is None
+            press("school-edith-stein-schulstiftung.a4.school")
+            assert state.schoolPortal == LEGACY_PORTAL and item("portalUsername").isVisible()
+            item("portalUsername").setProperty("text", "draft student")
+            item("portalPassword").setProperty("text", "draft password")
+            press("changeSchool")
+            assert not item("portalUsername").property("text") and not item("portalPassword").property("text")
+            press("manualSchool")
+            item("schoolUrl").setProperty("text", "http://school.example.test")
+            assert not item("useSchoolUrl").isEnabled()
+            item("schoolUrl").setProperty("text", "school.example.test/Modules/Login.aspx#/login")
+            assert item("schoolUrlFeedback").property("text") == "https://school.example.test/"
+            press("useSchoolUrl")
+            assert state.schoolPortal == settings.value("school/portal") == "https://school.example.test/"
+            assert item("changeSchool").property("text") == "school.example.test" and not calls
+            item("portalUsername").setProperty("text", "student")
+            item("portalPassword").setProperty("text", "school password")
+            press("portalSignInButton")
+            await state._tasks["login"]
+            assert calls == [("https://school.example.test/", "student", "school password")]
+        finally:
+            window.close()
+            assert await gui == 0
+
+    asyncio.run(check_picker(), loop_factory=lambda: QAsyncioEventLoop(app))
 
 
 def luminance(color):

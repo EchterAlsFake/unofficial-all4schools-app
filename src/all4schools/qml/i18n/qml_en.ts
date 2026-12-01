@@ -314,10 +314,6 @@
         <translation>Use it to unlock your account the next time you open Schulplan.</translation>
     </message>
     <message>
-        <source>Edith-Stein-Schulstiftung</source>
-        <translation>Edith-Stein-Schulstiftung</translation>
-    </message>
-    <message>
         <source>Benutzername</source>
         <translation>Username</translation>
     </message>
@@ -510,6 +506,10 @@
         <translation>Protect with biometrics</translation>
     </message>
     <message>
+        <source>Gespeicherten Zugang für %1 löschen?</source>
+        <translation>Remove saved sign-in for %1?</translation>
+    </message>
+    <message>
         <source>Du kannst deinen gespeicherten Zugang weiterhin mit der Tresor-PIN oder Passphrase entsperren.</source>
         <translation>You can still unlock your saved sign-in with your vault PIN or passphrase.</translation>
     </message>
@@ -520,6 +520,50 @@
     <message>
         <source>Deaktivieren</source>
         <translation>Turn off</translation>
+    </message>
+    <message>
+        <source>Zurück zur Anmeldung</source>
+        <translation>Back to sign-in</translation>
+    </message>
+    <message>
+        <source>Schulportal eingeben</source>
+        <translation>Enter school portal address</translation>
+    </message>
+    <message>
+        <source>Schule auswählen</source>
+        <translation>Select your school</translation>
+    </message>
+    <message>
+        <source>Schule suchen</source>
+        <translation>Search for a school</translation>
+    </message>
+    <message>
+        <source>Keine Schule gefunden.</source>
+        <translation>No matching schools.</translation>
+    </message>
+    <message>
+        <source>Portaladresse manuell eingeben</source>
+        <translation>Enter portal address manually</translation>
+    </message>
+    <message>
+        <source>Gib die All4Schools-Adresse ein, die deine Schule dir gegeben hat.</source>
+        <translation>Enter the All4Schools address your school gave you.</translation>
+    </message>
+    <message>
+        <source>Portaladresse</source>
+        <translation>Portal address</translation>
+    </message>
+    <message>
+        <source>Gib einen vollständigen Hostnamen oder eine HTTPS-Adresse ein.</source>
+        <translation>Enter a full hostname or HTTPS address.</translation>
+    </message>
+    <message>
+        <source>Portal verwenden</source>
+        <translation>Use this portal</translation>
+    </message>
+    <message>
+        <source>Zur Schulliste</source>
+        <translation>Back to the school list</translation>
     </message>
     <message>
         <source>Zurück zur Auswahl</source>
@@ -538,12 +582,28 @@
         <translation>Update saved sign-in?</translation>
     </message>
     <message>
+        <source>Gespeicherten Zugang ersetzen?</source>
+        <translation>Replace saved sign-in?</translation>
+    </message>
+    <message>
         <source>Zugang auf diesem Gerät speichern?</source>
         <translation>Save sign-in on this device?</translation>
     </message>
     <message>
+        <source>Schule ändern (%1)</source>
+        <translation>Change school (%1)</translation>
+    </message>
+    <message>
         <source>Damit kannst du deinen Zugang entsperren, wenn Biometrie nicht verfügbar ist.</source>
         <translation>Use it when your device’s biometrics are unavailable.</translation>
+    </message>
+    <message>
+        <source>Der gespeicherte Zugang für %1 wird durch den neuen Zugang ersetzt.</source>
+        <translation>Saving this account will replace the saved sign-in for %1.</translation>
+    </message>
+    <message>
+        <source>eine andere Schule</source>
+        <translation>another school</translation>
     </message>
     <message>
         <source>Wenn du deinen Zugang speicherst, bleiben Benutzername und Schulpasswort verschlüsselt auf diesem Gerät.</source>
@@ -622,12 +682,20 @@
         <translation>The demo uses fictional data.</translation>
     </message>
     <message>
-        <source>Angemeldet am Schulportal der Edith-Stein-Schulstiftung.</source>
-        <translation>Signed in to the Edith-Stein-Schulstiftung portal.</translation>
+        <source>Angemeldet bei %1.</source>
+        <translation>Signed in to %1.</translation>
+    </message>
+    <message>
+        <source>Zugang für %1 gespeichert.</source>
+        <translation>A sign-in for %1 is saved on this device.</translation>
     </message>
     <message>
         <source>Auf diesem Gerät ist ein Zugang gespeichert.</source>
         <translation>A school account is saved on this device.</translation>
+    </message>
+    <message>
+        <source>Schule noch nicht ausgewählt.</source>
+        <translation>Choose your school on the sign-in screen.</translation>
     </message>
     <message>
         <source>Abmelden</source>

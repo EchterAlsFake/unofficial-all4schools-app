@@ -15,6 +15,7 @@ from all4schools.portal import (
     SessionExpired,
     StudentAccessUnavailable,
 )
+from all4schools.schools import LEGACY_PORTAL
 from all4schools.student import DemoProvider, Lesson
 from all4schools.transport import RequestRejected
 
@@ -35,6 +36,9 @@ SCHEDULE = {
 }
 
 
+TEST_PORTAL = "https://second-school.example.test/"
+
+
 class PortalTransport:
     def __init__(self):
         self.calls = []
@@ -48,7 +52,7 @@ class PortalTransport:
 
     async def request_bytes(self, method, url, *, limit, payload=None, bearer=None):
         parsed = urlsplit(url)
-        assert parsed.hostname == urlsplit(portal.SCHOOL_PORTAL).hostname
+        assert parsed.hostname == urlsplit(TEST_PORTAL).hostname
         assert parsed.path.startswith("/api//")
         path = parsed.path.rsplit("/", 1)[-1]
         self.calls.append((method, path, parse_qs(parsed.query), payload, bearer))
@@ -76,7 +80,7 @@ def transport(monkeypatch):
     fake = PortalTransport()
 
     def for_portal(origin):
-        assert origin == portal.SCHOOL_PORTAL
+        assert origin == TEST_PORTAL
         return fake
 
     monkeypatch.setattr(portal, "DirectTransport", for_portal)
@@ -84,7 +88,7 @@ def transport(monkeypatch):
 
 
 async def test_sign_in_and_load_only_the_returned_student(transport):
-    backend = await PortalTimetable.sign_in("demo-account", "demo-password ")
+    backend = await PortalTimetable.sign_in(TEST_PORTAL, "demo-account", "demo-password ")
     assert transport.calls[0] == (
         "POST", "JwtAuth", {}, {"Username": "demo-account", "Password": "demo-password ", "Pin": None}, None
     )
@@ -116,7 +120,7 @@ async def test_sign_in_and_load_only_the_returned_student(transport):
 ])
 async def test_unavailable_student_access_stops_before_timetable(transport, filter_response):
     transport.filter_response = filter_response
-    backend = await PortalTimetable.sign_in("demo-account", "demo-password")
+    backend = await PortalTimetable.sign_in(TEST_PORTAL, "demo-account", "demo-password")
     with pytest.raises(StudentAccessUnavailable):
         await backend.timetable(WEEK)
     assert all(call[1] != "GetScheduleCached" for call in transport.calls)
@@ -125,14 +129,14 @@ async def test_unavailable_student_access_stops_before_timetable(transport, filt
 async def test_rejected_credentials_have_no_retry_or_context_requests(transport):
     transport.failure = RequestRejected(401)
     with pytest.raises(AuthenticationRejected):
-        await PortalTimetable.sign_in("demo-account", "demo-password")
+        await PortalTimetable.sign_in(TEST_PORTAL, "demo-account", "demo-password")
     assert len(transport.calls) == 1
 
 
 async def test_json_wrapped_token_and_session_expiry(transport):
     transport.token = json.dumps(TOKEN)
     transport.schedule = RequestRejected(401)
-    backend = await PortalTimetable.sign_in("demo-account", "demo-password")
+    backend = await PortalTimetable.sign_in(TEST_PORTAL, "demo-account", "demo-password")
     with pytest.raises(SessionExpired):
         await backend.timetable(WEEK)
 
@@ -153,12 +157,14 @@ async def test_app_clears_live_data_when_the_session_expires(tmp_path):
 
     live = LiveTimetable()
 
-    async def sign_in(username, password):
+    async def sign_in(origin, username, password):
+        assert origin == LEGACY_PORTAL
         assert (username, password) == ("demo-account", "demo-password ")
         return live
 
     settings = QSettings(str(tmp_path / "state.ini"), QSettings.Format.IniFormat)
     state = AppState(DemoProvider(), settings, authenticate=sign_in)
+    assert state.selectSchool(LEGACY_PORTAL)
     state.load()
     assert not state.hasProvider
     state.signIn(" demo-account ", "demo-password ")
@@ -175,7 +181,7 @@ async def test_app_clears_live_data_when_the_session_expires(tmp_path):
     assert not state.hasProvider
     assert state.lessons == []
     assert "abgelaufen" in state.loginError
-    assert settings.allKeys() == []
+    assert settings.allKeys() == ["school/portal"]
     await state.close()
 
 

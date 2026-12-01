@@ -7,10 +7,10 @@ import re
 from urllib.parse import urlencode
 from zoneinfo import ZoneInfo
 
+from .schools import normalize_portal
 from .student import Lesson
 from .transport import DirectTransport, RequestRejected
 
-SCHOOL_PORTAL = "https://edith-stein-schulstiftung.a4.school/"
 SCHOOL_TZ = ZoneInfo("Europe/Berlin")
 _MAX_CONTEXT = 512 * 1024
 _MAX_TIMETABLE = 4 * 1024 * 1024
@@ -134,33 +134,35 @@ def decode_token(body: bytes) -> str:
     return token
 
 
+def api_url(portal: str, path: str, **query: int) -> str:
+    # Match the portal's restUrl plus its leading-slash route.
+    url = f"{portal}api/{path}"
+    return f"{url}?{urlencode(query)}" if query else url
+
+
 class PortalTimetable:
-    def __init__(self, transport: DirectTransport, token: str) -> None:
+    def __init__(self, portal: str, transport: DirectTransport, token: str) -> None:
+        self._portal = portal
         self._transport = transport
         self._token = token
         self._school_id = None
         self._semesters = ()
         self._student_scopes: dict[int, StudentScope] = {}
 
-    @staticmethod
-    def _url(path: str, **query: int) -> str:
-        # Match the portal's restUrl plus its leading-slash route.
-        url = f"{SCHOOL_PORTAL}api/{path}"
-        return f"{url}?{urlencode(query)}" if query else url
-
     @classmethod
-    async def sign_in(cls, username: str, password: str) -> "PortalTimetable":
-        transport = DirectTransport(SCHOOL_PORTAL)
+    async def sign_in(cls, portal: str, username: str, password: str) -> "PortalTimetable":
+        portal = normalize_portal(portal)
+        transport = DirectTransport(portal)
         try:
             body = await transport.request_bytes(
-                "POST", cls._url("/Api/Authorization/JwtAuth"), limit=32 * 1024,
+                "POST", api_url(portal, "/Api/Authorization/JwtAuth"), limit=32 * 1024,
                 payload={"Username": username, "Password": password, "Pin": None},
             )
         except RequestRejected as exc:
             if exc.status in (400, 401, 403):
                 raise AuthenticationRejected from exc
             raise
-        session = cls(transport, decode_token(body))
+        session = cls(portal, transport, decode_token(body))
         await session._load_context()
         return session
 
@@ -171,7 +173,7 @@ class PortalTimetable:
         method = "POST" if payload is not None else "GET"
         try:
             body = await self._transport.request_bytes(
-                method, self._url(path, **query), limit=limit, payload=payload, bearer=self._token,
+                method, api_url(self._portal, path, **query), limit=limit, payload=payload, bearer=self._token,
             )
         except RequestRejected as exc:
             if exc.status == 401:

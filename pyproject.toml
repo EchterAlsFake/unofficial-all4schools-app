@@ -46,6 +46,8 @@ files = [
     "src/all4schools/portal.py",
     "src/all4schools/preferences.py",
     "src/all4schools/releases.py",
+    "src/all4schools/schools.py",
+    "src/all4schools/schools.json",
     "src/all4schools/student.py",
     "src/all4schools/transport.py",
     "src/all4schools/vault.py",

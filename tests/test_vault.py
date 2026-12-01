@@ -7,6 +7,7 @@ import pytest
 from all4schools.app import AppState
 from all4schools.biometrics import BiometricError, BiometricVault, Result
 from all4schools.portal import AuthenticationRejected
+from all4schools.schools import LEGACY_PORTAL
 from all4schools.student import DemoProvider
 from all4schools.vault import CredentialVault, VaultUnlockError, unlock_secret_problem
 
@@ -60,13 +61,15 @@ async def test_saved_sign_in_is_opt_in_and_unlocks_through_the_portal(tmp_path, 
     settings = QSettings(str(tmp_path / "app.ini"), QSettings.Format.IniFormat)
     requests = []
 
-    async def authenticate(username, password):
+    async def authenticate(origin, username, password):
+        assert origin == LEGACY_PORTAL
         requests.append((username, password))
         if (username, password) != (USERNAME, PASSWORD):
             raise AuthenticationRejected
         return DemoProvider()
 
     state = AppState(DemoProvider(), settings, authenticate=authenticate, vault=vault)
+    assert state.selectSchool(LEGACY_PORTAL)
     state.signIn(USERNAME, PASSWORD)
     await state._tasks["login"]
     assert state.offerSavedLogin and not state.onboardingBiometrics and not state.hasProvider
@@ -84,7 +87,7 @@ async def test_saved_sign_in_is_opt_in_and_unlocks_through_the_portal(tmp_path, 
     await state._tasks["login"]
     assert not state.offerSavedLogin and state.savedLogin and state.hasProvider
     assert vault.path.read_bytes().startswith(b"Schulplan credentials" + version)
-    assert settings.allKeys() == []
+    assert settings.allKeys() == ["school/portal"]
     await state.close()
 
     restored = AppState(DemoProvider(), settings, authenticate=authenticate, vault=CredentialVault(vault.path))
@@ -129,7 +132,8 @@ async def test_first_sign_in_can_enroll_biometrics_without_saving_on_cancel(tmp_
 
     requests = []
 
-    async def authenticate(username, password):
+    async def authenticate(origin, username, password):
+        assert origin == LEGACY_PORTAL
         requests.append((username, password))
         return DemoProvider()
 
@@ -138,6 +142,7 @@ async def test_first_sign_in_can_enroll_biometrics_without_saving_on_cancel(tmp_
     biometrics = BiometricVault(tmp_path / "saved.biometric", device)
     state = AppState(DemoProvider(), QSettings(str(tmp_path / "app.ini"), QSettings.Format.IniFormat),
                      authenticate=authenticate, vault=vault, biometrics=biometrics)
+    assert state.selectSchool(LEGACY_PORTAL)
     state.signIn(USERNAME, PASSWORD)
     await state._tasks["login"]
     assert state.offerSavedLogin and state.onboardingBiometrics and state.biometricMethod == "faceID"
@@ -196,7 +201,8 @@ async def test_biometric_unlock_and_revocation_follow_saved_account_lifecycle(tm
 
     requests = []
 
-    async def authenticate(username, password):
+    async def authenticate(origin, username, password):
+        assert origin == LEGACY_PORTAL
         requests.append((username, password))
         return DemoProvider()
 
@@ -208,6 +214,7 @@ async def test_biometric_unlock_and_revocation_follow_saved_account_lifecycle(tm
                      authenticate=authenticate, vault=vault, biometrics=biometrics)
     assert not state.biometricsAvailable
     vault.save(vault.encrypt(USERNAME, PASSWORD, PIN))
+    assert state.selectSchool(LEGACY_PORTAL)
     assert state.biometricsAvailable
 
     async def enable():

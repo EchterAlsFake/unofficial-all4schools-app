@@ -1,0 +1,20 @@
+[
+  {
+    "name": "Domschulen Magdeburg",
+    "url": "https://domschulen-magdeburg.a4.school/",
+    "aliases": ["Ökumenisches Domgymnasium"],
+    "source": "https://www.domgymnasium-magdeburg.de/media/modelfield_files/dokumente/dokument/datei/Zp_Elternbrief_IT_27.10.20.pdf"
+  },
+  {
+    "name": "Edith-Stein-Schulstiftung",
+    "url": "https://edith-stein-schulstiftung.a4.school/",
+    "aliases": ["Liborius-Gymnasium", "Liborius Gymnasium"],
+    "source": "https://edith-stein-schulstiftung.a4.school/"
+  },
+  {
+    "name": "SIS Swiss International School Deutschland",
+    "url": "https://sis.a4.school/",
+    "aliases": ["SIS Germany", "SIS Deutschland"],
+    "source": "https://swissinternationalschool.happyfox.net/kb/article/98-sis-deutschland-anmelden-bei-all4schools/"
+  }
+]

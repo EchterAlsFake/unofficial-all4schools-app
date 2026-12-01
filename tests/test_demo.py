@@ -8,6 +8,7 @@ from PySide6.QtGui import QGuiApplication
 
 from all4schools import app as client
 from all4schools.app import AppState, run_gui
+from all4schools.schools import LEGACY_PORTAL
 from all4schools.student import DemoProvider
 
 
@@ -128,11 +129,13 @@ def test_qml_submits_credentials_and_clears_password(tmp_path):
     app = QGuiApplication.instance() or QGuiApplication([])
     app.setQuitOnLastWindowClosed(False)
 
-    async def sign_in(username, password):
+    async def sign_in(origin, username, password):
+        assert origin == LEGACY_PORTAL
         calls.append((username, password))
         return DemoProvider()
 
     state = AppState(DemoProvider(), settings_at(tmp_path), authenticate=sign_in)
+    assert state.selectSchool(LEGACY_PORTAL)
 
     def exercise_form():
         window, = app.topLevelWindows()

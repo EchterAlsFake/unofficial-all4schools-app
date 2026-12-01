@@ -10,12 +10,21 @@ import sys
 from tempfile import mkstemp
 from threading import Lock
 
+from .schools import LEGACY_PORTAL, normalize_portal
+
 
 # Each version fixes memory in KiB and iterations. PINs use a higher cost while
 # passphrase vaults keep the original RFC 9106 memory-constrained profile.
 _PASSPHRASE_VERSION = b"Schulplan credentials\x01"
 _PIN_VERSION = b"Schulplan credentials\x02"
-_KDF_PROFILES = {_PASSPHRASE_VERSION: (64 * 1024, 3), _PIN_VERSION: (128 * 1024, 5)}
+_SCHOOL_PASSPHRASE_VERSION = b"Schulplan credentials\x03"
+_SCHOOL_PIN_VERSION = b"Schulplan credentials\x04"
+_PIN_VERSIONS = (_PIN_VERSION, _SCHOOL_PIN_VERSION)
+_SCHOOL_VERSIONS = (_SCHOOL_PASSPHRASE_VERSION, _SCHOOL_PIN_VERSION)
+_KDF_PROFILES = {
+    _PASSPHRASE_VERSION: (64 * 1024, 3), _PIN_VERSION: (128 * 1024, 5),
+    _SCHOOL_PASSPHRASE_VERSION: (64 * 1024, 3), _SCHOOL_PIN_VERSION: (128 * 1024, 5),
+}
 _SALT_BYTES = 16
 _NONCE_BYTES = 12
 _VERSION_BYTES = len(_PASSPHRASE_VERSION)
@@ -95,6 +104,15 @@ class CredentialVault:
     def exists(self) -> bool:
         return self.path.is_file()
 
+    @property
+    def portal(self) -> str:
+        # This header identifies the saved account while locked. The unlock
+        # methods verify it again with the ciphertext's authentication tag.
+        try:
+            return self._read()[2]
+        except (OSError, VaultUnlockError):
+            return ""
+
     def _derive_key(self, secret: str, salt: bytes, version: bytes) -> bytes:
         from cryptography.hazmat.primitives.kdf.argon2 import Argon2id
 
@@ -104,53 +122,76 @@ class CredentialVault:
                 secret.encode("utf-8")
             )
 
-    def encrypt(self, username: str, password: str, secret: str) -> bytes:
-        return self._encrypt(username, password, secret)[0]
+    def encrypt(self, username: str, password: str, secret: str, *, portal: str = LEGACY_PORTAL) -> bytes:
+        return self._encrypt(username, password, secret, portal)[0]
 
-    def encrypt_for_biometrics(self, username: str, password: str, secret: str) -> tuple[bytes, bytes]:
-        data, key = self._encrypt(username, password, secret)
+    def encrypt_for_biometrics(
+        self, username: str, password: str, secret: str, *, portal: str = LEGACY_PORTAL,
+    ) -> tuple[bytes, bytes]:
+        data, key = self._encrypt(username, password, secret, portal)
         return data, sha256(data).digest() + key
 
-    def _encrypt(self, username: str, password: str, secret: str) -> tuple[bytes, bytes]:
+    def _encrypt(self, username: str, password: str, secret: str, portal: str) -> tuple[bytes, bytes]:
         from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
         if unlock_secret_problem(secret):
             raise ValueError("Invalid vault unlock secret")
-        payload = json.dumps([username, password], ensure_ascii=False).encode("utf-8")
-        if not username or not password or len(payload) + _HEADER_BYTES + 16 > _MAX_FILE_BYTES:
-            raise ValueError("Invalid vault payload")
+        portal = normalize_portal(portal)
         salt = token_bytes(_SALT_BYTES)
         nonce = token_bytes(_NONCE_BYTES)
-        version = _PIN_VERSION if is_pin(secret) else _PASSPHRASE_VERSION
-        header = version + salt + nonce
+        if portal == LEGACY_PORTAL:
+            version = _PIN_VERSION if is_pin(secret) else _PASSPHRASE_VERSION
+            header = version + salt + nonce
+        else:
+            version = _SCHOOL_PIN_VERSION if is_pin(secret) else _SCHOOL_PASSPHRASE_VERSION
+            address = portal.encode("ascii")
+            header = version + salt + nonce + len(address).to_bytes(2, "big") + address
+        payload = json.dumps([username, password], ensure_ascii=False).encode("utf-8")
+        if not username or not password or len(payload) + len(header) + 16 > _MAX_FILE_BYTES:
+            raise ValueError("Invalid vault payload")
         key = self._derive_key(secret, salt, version)
         return header + AESGCM(key).encrypt(nonce, payload, header), key
 
-    def _read(self) -> bytes:
+    def _read(self, expected_portal: str | None = None) -> tuple[bytes, int, str]:
         with self.path.open("rb") as handle:
             data = handle.read(_MAX_FILE_BYTES + 1)
         version = data[:_VERSION_BYTES]
         if not _HEADER_BYTES + 16 <= len(data) <= _MAX_FILE_BYTES or version not in _KDF_PROFILES:
             raise VaultUnlockError
-        return data
+        header_end = _HEADER_BYTES
+        portal = LEGACY_PORTAL
+        if version in _SCHOOL_VERSIONS:
+            start = _HEADER_BYTES + 2
+            header_end = start + int.from_bytes(data[_HEADER_BYTES:start], "big")
+            if header_end + 16 > len(data):
+                raise VaultUnlockError
+            try:
+                portal = data[start:header_end].decode("ascii")
+                if portal != normalize_portal(portal):
+                    raise ValueError
+            except ValueError as exc:
+                raise VaultUnlockError from exc
+        if expected_portal is not None and portal != expected_portal:
+            raise VaultUnlockError
+        return data, header_end, portal
 
     def _key_from_secret(self, data: bytes, secret: str) -> bytes:
         version = data[:_VERSION_BYTES]
         if not 0 < len(secret) <= MAX_PASSPHRASE_LENGTH:
             raise VaultUnlockError
-        if version == _PIN_VERSION and not is_pin(secret):
+        if version in _PIN_VERSIONS and not is_pin(secret):
             raise VaultUnlockError
         return self._derive_key(secret, data[_VERSION_BYTES:_VERSION_BYTES + _SALT_BYTES], version)
 
     @staticmethod
-    def _decrypt(data: bytes, key: bytes) -> tuple[str, str]:
+    def _decrypt(data: bytes, key: bytes, header_end: int) -> tuple[str, str]:
         from cryptography.exceptions import InvalidTag
         from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
-        header = data[:_HEADER_BYTES]
-        nonce = header[-_NONCE_BYTES:]
+        header = data[:header_end]
+        nonce = data[_HEADER_BYTES - _NONCE_BYTES:_HEADER_BYTES]
         try:
-            payload = AESGCM(key).decrypt(nonce, data[_HEADER_BYTES:], header)
+            payload = AESGCM(key).decrypt(nonce, data[header_end:], header)
             credentials = json.loads(payload)
         except (InvalidTag, ValueError) as exc:
             raise VaultUnlockError from exc
@@ -159,22 +200,22 @@ class CredentialVault:
             raise VaultUnlockError
         return credentials[0], credentials[1]
 
-    def unlock(self, secret: str) -> tuple[str, str]:
-        data = self._read()
-        return self._decrypt(data, self._key_from_secret(data, secret))
+    def unlock(self, secret: str, *, portal: str | None = None) -> tuple[str, str]:
+        data, header_end, _ = self._read(portal)
+        return self._decrypt(data, self._key_from_secret(data, secret), header_end)
 
-    def biometric_key(self, secret: str) -> bytes:
-        data = self._read()
+    def biometric_key(self, secret: str, *, portal: str | None = None) -> bytes:
+        data, header_end, _ = self._read(portal)
         key = self._key_from_secret(data, secret)
-        self._decrypt(data, key)
+        self._decrypt(data, key, header_end)
         # Bind the protected key to this particular vault.
         return sha256(data).digest() + key
 
-    def unlock_with_biometrics(self, envelope: bytes) -> tuple[str, str]:
-        data = self._read()
+    def unlock_with_biometrics(self, envelope: bytes, *, portal: str | None = None) -> tuple[str, str]:
+        data, header_end, _ = self._read(portal)
         if len(envelope) != 64 or not compare_digest(envelope[:32], sha256(data).digest()):
             raise VaultUnlockError
-        return self._decrypt(data, envelope[32:])
+        return self._decrypt(data, envelope[32:], header_end)
 
     def save(self, data: bytes) -> None:
         save_private(self.path, data)
