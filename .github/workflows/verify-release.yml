@@ -1,0 +1,107 @@
+name: Verify release artifacts
+
+on:
+  workflow_call:
+    inputs:
+      run_id:
+        required: true
+        type: string
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: Workflow run ID containing the release artifacts
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  inventory:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      artifacts: ${{ steps.inventory.outputs.artifacts }}
+    steps:
+      - name: Identify published release files
+        id: inventory
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_RUN_ID: ${{ inputs.run_id }}
+        run: |
+          [[ "$RELEASE_RUN_ID" =~ ^[0-9]+$ ]]
+          for attempt in 1 2 3; do
+            if gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RELEASE_RUN_ID/artifacts" > "$RUNNER_TEMP/release.json"; then
+              artifacts=$(jq -ce '
+                {
+                  "Planstunde-windows-x86_64.zip": "windows-latest",
+                  "Planstunde-macos-arm64.dmg": "macos-15",
+                  "Planstunde-linux-x86_64.tar.xz": "ubuntu-24.04",
+                  "Planstunde-ios-arm64.ipa": "macos-15"
+                } as $runners
+                | [.artifacts[] | select(.expired == false and $runners[.name] != null)
+                  | {name: .name, runner: $runners[.name]}]
+                | select(length > 0)
+              ' "$RUNNER_TEMP/release.json") && break
+            fi
+            sleep "$((attempt * 5))"
+          done
+          if [[ -z "$artifacts" ]]; then
+            echo "No supported release artifacts are available for this run."
+            exit 1
+          fi
+          echo "artifacts=$artifacts" >> "$GITHUB_OUTPUT"
+
+  verify:
+    name: Verify ${{ matrix.name }}
+    needs: inventory
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.inventory.outputs.artifacts) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version-file: .python-version
+      - name: Download the artifact from GitHub
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_RUN_ID: ${{ inputs.run_id }}
+          ARTIFACT_NAME: ${{ matrix.name }}
+        run: |
+          for attempt in 1 2 3; do
+            if gh run download "$RELEASE_RUN_ID" --repo "$GITHUB_REPOSITORY" \
+              --name "$ARTIFACT_NAME" --dir "build/download-$attempt"; then
+              mv "build/download-$attempt" build/downloaded
+              exit 0
+            fi
+            sleep "$((attempt * 5))"
+          done
+          exit 1
+      - name: Verify the SHA-256 checksum
+        run: python packaging/release_artifact.py --verify build/downloaded/${{ matrix.name }}
+      - name: Verify Windows Authenticode signatures and app timestamp
+        if: endsWith(matrix.name, '.zip')
+        run: |
+          python -m zipfile -e build/downloaded/${{ matrix.name }} build/downloaded/windows
+          ./packaging/sign_windows.ps1 -VerifyOnly -Paths build/downloaded/windows/Planstunde.dist
+          $app = Get-AuthenticodeSignature -LiteralPath build/downloaded/windows/Planstunde.dist/main.exe
+          if (!$app.TimeStamperCertificate) { throw 'RFC3161 timestamp missing from Planstunde' }
+      - name: Verify macOS signatures and notarization
+        if: endsWith(matrix.name, '.dmg')
+        run: python packaging/apple_signing.py verify-macos build/downloaded/${{ matrix.name }}
+      - name: Verify the iOS signature and embedded provisioning profile
+        if: endsWith(matrix.name, '.ipa')
+        run: python packaging/apple_signing.py verify-ios build/downloaded/${{ matrix.name }}
+      - name: Check Linux archive contents
+        if: endsWith(matrix.name, '.tar.xz')
+        run: |
+          tar -tJf build/downloaded/${{ matrix.name }} > "$RUNNER_TEMP/planstunde-linux-list"
+          grep -Fx 'Planstunde.dist/main.bin' "$RUNNER_TEMP/planstunde-linux-list"

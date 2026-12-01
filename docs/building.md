@@ -29,7 +29,7 @@ Add the following secrets to the repository's `signing` environment.
 
 The macOS certificate is a **Developer ID Application** identity. The iOS certificate is an **Apple Distribution** identity authorized by an Ad Hoc or App Store Connect profile for `me.echteralsfake.planstunde`. Ad Hoc profiles authorize installation on the devices listed in the profile. App Store Connect profiles are for submission to Apple. This workflow produces artifacts for review and has no publishing step.
 
-Each job downloads its artifact back from GitHub and verifies its SHA-256 checksum. Windows verifies Authenticode signatures inside the ZIP. macOS verifies the Developer ID signatures and the stapled notarization ticket. iOS checks the app and nested signatures, embedded profile, certificate and entitlements. Linux ships as a checksum-verified archive. Run `python3 packaging/release_artifact.py --verify <archive>` beside the downloaded checksum for an additional local check.
+**Verify release artifacts** downloads each published file and verifies its SHA-256 checksum. The build calls this workflow automatically. To verify an existing run without rebuilding, dispatch it with that run ID. Windows verifies Authenticode signatures inside the ZIP. macOS verifies the Developer ID signatures and the stapled notarization ticket. iOS checks the app and nested signatures, embedded profile, certificate and entitlements. Linux ships as a checksum-verified archive. Run `python3 packaging/release_artifact.py --verify <archive>` beside the downloaded checksum for an additional local check.
 
 ## Android
 
