@@ -1,0 +1,102 @@
+diff --git a/pythonforandroid/bootstraps/common/build/build.py b/pythonforandroid/bootstraps/common/build/build.py
+index 04f56ac..8ecc275 100644
+--- a/pythonforandroid/bootstraps/common/build/build.py
++++ b/pythonforandroid/bootstraps/common/build/build.py
+@@ -380,14 +380,35 @@ main.py that loads it.''')
+                 shutil.copytree(realpath(asset_src), join(assets_dir, asset_dest))
+ 
+         if args.private or args.launcher:
+-            for arch in get_dist_info_for("archs"):
+-                libs_dir = f"libs/{arch}"
+-                make_tar(
+-                    join(libs_dir, "libpybundle.so"),
+-                    [f"_python_bundle__{arch}"],
+-                    byte_compile_python=args.byte_compile_python,
+-                    optimize_python=args.optimize_python,
++            archs = get_dist_info_for("archs")
++            if get_bootstrap_name() == "qt":
++                # Qt's single-ABI distribution can unpack the runtime with the
++                # app assets without installing a second compressed archive.
++                if len(archs) != 1:
++                    raise ValueError("The Qt runtime requires a single Android ABI")
++                private_tar_dirs.append(f"_python_bundle__{archs[0]}")
++
++                # Setuptools is needed by recipes on the build host. The
++                # native loader already supplies Shiboken's support library.
++                package_dir = "_python_bundle/site-packages"
++                BLACKLIST_PATTERNS.extend(
++                    f"{package_dir}/{pattern}" for pattern in (
++                        "setuptools/*",
++                        "setuptools-*.dist-info/*",
++                        "_distutils_hack/*",
++                        "distutils-precedence.pth",
++                        "shiboken6/libshiboken6.abi3.so",
++                    )
+                 )
++            else:
++                for arch in archs:
++                    libs_dir = f"libs/{arch}"
++                    make_tar(
++                        join(libs_dir, "libpybundle.so"),
++                        [f"_python_bundle__{arch}"],
++                        byte_compile_python=args.byte_compile_python,
++                        optimize_python=args.optimize_python,
++                    )
+             make_tar(
+                 join(assets_dir, "private.tar"),
+                 private_tar_dirs,
+diff --git a/pythonforandroid/bootstraps/qt/build/src/main/java/org/kivy/android/PythonActivity.java b/pythonforandroid/bootstraps/qt/build/src/main/java/org/kivy/android/PythonActivity.java
+index 0a2be3e..cc205a2 100644
+--- a/pythonforandroid/bootstraps/qt/build/src/main/java/org/kivy/android/PythonActivity.java
++++ b/pythonforandroid/bootstraps/qt/build/src/main/java/org/kivy/android/PythonActivity.java
+@@ -62,11 +62,6 @@ public class PythonActivity extends QtActivity {
+         Log.v(TAG, "Ready to unpack");
+         File app_root_file = new File(getAppRoot());
+         PythonUtil.unpackAsset(mActivity, "private", app_root_file, true);
+-        PythonUtil.unpackPyBundle(
+-                mActivity,
+-                getApplicationInfo().nativeLibraryDir + "/" + "libpybundle",
+-                app_root_file,
+-                false);
+ 
+         Log.v("Python", "Device: " + android.os.Build.DEVICE);
+         Log.v("Python", "Model: " + android.os.Build.MODEL);
+diff --git a/pythonforandroid/bootstraps/qt/build/templates/AndroidManifest.tmpl.xml b/pythonforandroid/bootstraps/qt/build/templates/AndroidManifest.tmpl.xml
+index 62c9390..1e15e67 100644
+--- a/pythonforandroid/bootstraps/qt/build/templates/AndroidManifest.tmpl.xml
++++ b/pythonforandroid/bootstraps/qt/build/templates/AndroidManifest.tmpl.xml
+@@ -82,12 +82,17 @@
+             <meta-data
+                     android:name="android.app.lib_name"
+                     android:value="main"/>
++            <meta-data android:name="android.app.background_running" android:value="true"/>
+ 
+             <meta-data
+                     android:name="android.app.extract_android_style"
+                     android:value="minimal" />
+         </activity>
+ 
++        <service android:name="org.unofficialall4schools.schulplan.MonitoringService"
++                 android:exported="false"
++                 android:foregroundServiceType="dataSync" />
++
+         {% if service or args.launcher %}
+         <service android:name="{{ args.service_class_name }}"
+                  android:process=":pythonservice" />
+diff --git a/pythonforandroid/bootstraps/qt/build/templates/libs.tmpl.xml b/pythonforandroid/bootstraps/qt/build/templates/libs.tmpl.xml
+index 9093aa6..bd86497 100644
+--- a/pythonforandroid/bootstraps/qt/build/templates/libs.tmpl.xml
++++ b/pythonforandroid/bootstraps/qt/build/templates/libs.tmpl.xml
+@@ -21,12 +21,7 @@
+         {%- endfor -%}
+         <item>{{ arch }};libshiboken6.abi3.so</item>
+         <item>{{ arch }};libpyside6.abi3.so</item>
+-        {%- for qt_lib in qt_libs %}
+-        <item>{{ arch }};Qt{{ qt_lib }}.abi3.so</item>
+-        {% if qt_lib == "Qml" -%}
+         <item>{{ arch }};libpyside6qml.abi3.so</item>
+-        {% endif %}
+-        {%- endfor -%}
+     </array>
+ 
+     <string name="static_init_classes">{{ init_classes }}</string>

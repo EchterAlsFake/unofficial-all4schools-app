@@ -1,0 +1,76 @@
+name: Build iOS
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Schulplan for iPhone (ARM64)
+    runs-on: macos-15
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version-file: .python-version
+          architecture: arm64
+      - uses: astral-sh/setup-uv@v7
+      - name: Set up Xcode and Python
+        run: |
+          test "$(uname -m)" = arm64
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-path
+          uv sync --locked --python "$(command -v python)"
+          requirements=$(uv run --no-sync python -c 'from pathlib import Path; import PySide6; print(Path(PySide6.__file__).parent / "scripts/requirements-ios.txt")')
+          uv pip install -r "$requirements"
+      - name: Download the published iOS build kit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download 6.12.0-ios15-cp315 --repo EchterAlsFake/PySide6-to-iOS \
+            --dir "$RUNNER_TEMP/schulplan-ios-inputs" \
+            --pattern 'pyside6-6.12.0-6.12.0-cp315-cp315-ios_arm64.whl' \
+            --pattern 'shiboken6-6.12.0-6.12.0-cp315-cp315-ios_arm64.whl' \
+            --pattern python-3.15.0rc2-iOS-XCframework.tar.gz \
+            --pattern PySide6-to-iOS-build-scripts.tar.gz --pattern SHA256SUMS
+      - name: Build device dependencies and generate the Xcode project
+        run: |
+          mkdir -p build/ios
+          uv run --no-sync python -u packaging/build_ios.py \
+            --inputs "$RUNNER_TEMP/schulplan-ios-inputs" 2>&1 | tee build/ios/prepare.log
+      - name: Compile the device app and package the IPA
+        run: |
+          mkdir -p build/ios/output
+          xcodebuild -project build/ios/app/deployment/ios_arm64/Schulplan.xcodeproj \
+            -scheme Schulplan -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' \
+            -derivedDataPath "$PWD/build/ios/derived" -jobs 4 \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY=- \
+            ENABLE_USER_SCRIPT_SANDBOXING=NO build 2>&1 | tee build/ios/xcodebuild.log
+          uv run --no-sync python build/ios/PySide6-to-iOS/scripts/package-ipa.py \
+            --app build/ios/derived/Build/Products/Release-iphoneos/Schulplan.app \
+            --output build/ios/output/Schulplan-ios-arm64-resign.ipa --display-name Schulplan
+      - name: Upload the IPA and validation report
+        uses: actions/upload-artifact@v7
+        with:
+          name: Schulplan-ios-arm64
+          path: |
+            build/ios/output/*.ipa
+            build/ios/output/*.ipa.sha256
+            build/ios/output/*.json
+          if-no-files-found: error
+      - name: Upload build logs on failure
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: Schulplan-ios-build-logs
+          path: build/ios/*.log

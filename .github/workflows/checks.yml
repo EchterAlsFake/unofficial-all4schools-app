@@ -1,0 +1,56 @@
+name: Checks
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  desktop:
+    name: Python 3.15 on ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    env:
+      QT_QPA_PLATFORM: offscreen
+    steps:
+      - uses: actions/checkout@v6
+      - uses: astral-sh/setup-uv@v7
+      - name: Install Qt runtime libraries
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libegl1 libopengl0 libgl1
+      - run: uv sync --locked
+      - run: uv run --no-sync python packaging/patch_qtasyncio.py .venv
+      - run: uv run --no-sync python packaging/patch_qtasyncio.py .venv --verify
+      - run: uv run --no-sync python -m pytest
+      - run: uv build
+
+
+  android:
+    name: Android ARM64 packaging inputs
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: astral-sh/setup-uv@v7
+      - name: Install toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ant libegl1 libopengl0 libgl1
+          sdkmanager 'platforms;android-36' 'build-tools;36.0.0' 'ndk;28.2.13676358'
+      - run: uv sync --locked
+      - name: Install Android host tools
+        run: |
+          uv pip install 'buildozer @ git+https://github.com/kivy/buildozer.git@fe2a18cfedd28d45329d47eae8545c81c6e8fe9a' cython==3.3.0 jinja2 pkginfo tqdm pip
+      - name: Verify the Android wheels and patches
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p build/mobile-inputs/android
+          gh release download 6.12.0-api28 -R EchterAlsFake/PySide6-to-Android \
+            -D build/mobile-inputs/android -p '*cp315-cp315-android_aarch64.whl'
+          uv run --no-sync python packaging/build_android.py \
+            --wheels build/mobile-inputs/android --sdk "$ANDROID_HOME" \
+            --ndk "$ANDROID_HOME/ndk/28.2.13676358" --dry-run

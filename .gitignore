@@ -1,0 +1,14 @@
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.qmlls.ini
+.buildozer/
+build/
+dist/
+*.apk
+*.aab
+*.ipa
+*.sqlite3
+.env

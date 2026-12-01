@@ -1,0 +1,58 @@
+[build-system]
+requires = ["uv_build>=0.13,<0.14"]
+build-backend = "uv_build"
+
+[project]
+name = "unofficial-all4schools-app"
+version = "0.1.0"
+description = "An independent, mobile-first student client for All4Schools"
+readme = "README.md"
+requires-python = ">=3.15,<3.16"
+license = "AGPL-3.0-or-later"
+license-files = ["LICENSE"]
+dependencies = [
+    "PySide6-Addons==6.12.0",
+    "cryptography==50.0.2",
+    "curl-cffi==0.17.0",
+    "eaf-base-api==4.3.1",
+    "tzdata>=2025.2",
+]
+
+[project.scripts]
+all4schools = "all4schools.app:main"
+
+[dependency-groups]
+dev = ["pytest>=9,<10", "pytest-asyncio>=1,<2"]
+
+[tool.uv.build-backend]
+module-name = "all4schools"
+source-include = ["main.py", "uv.lock", ".python-version", "packaging/**", "server/**", "docs/**", "tests/**"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+testpaths = ["tests"]
+
+[tool.pyside6-project]
+files = [
+    "main.py",
+    "src/all4schools/__init__.py",
+    "src/all4schools/app.py",
+    "src/all4schools/biometrics.py",
+    "src/all4schools/diagnostics.py",
+    "src/all4schools/display.py",
+    "src/all4schools/notifications.py",
+    "src/all4schools/background.py",
+    "src/all4schools/portal.py",
+    "src/all4schools/preferences.py",
+    "src/all4schools/releases.py",
+    "src/all4schools/student.py",
+    "src/all4schools/transport.py",
+    "src/all4schools/vault.py",
+    "src/all4schools/qml/Main.qml",
+    "src/all4schools/qml/Theme.qml",
+    "src/all4schools/qml/ActivityEdge.qml",
+    "src/all4schools/qml/Glyph.qml",
+    "src/all4schools/qml/i18n/qml_en.qm",
+    "src/all4schools/release_config.json",
+]
