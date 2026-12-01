@@ -4,6 +4,7 @@ import argparse
 import hashlib
 import os
 from pathlib import Path
+import shlex
 import shutil
 import subprocess
 import tomllib
@@ -80,8 +81,8 @@ def build_cryptography(working: Path, xcframework: Path, source: Path, openssl: 
 
     python_slice = xcframework / "ios-arm64"
     module_data = python_slice / "lib-arm64/python3.15"
-    python_target = working / "python-target"
-    python_target.mkdir(exist_ok=True)
+    python_target = working / "python-target/lib/python3.15"
+    python_target.mkdir(parents=True, exist_ok=True)
     for metadata in module_data.glob("_sysconfigdata*.py"):
         shutil.copyfile(metadata, python_target / metadata.name)
     # PyO3 links with -lpython3.15. The target binary's install name still
@@ -89,10 +90,12 @@ def build_cryptography(working: Path, xcframework: Path, source: Path, openssl: 
     python_library = python_target / "libpython3.15.dylib"
     python_library.unlink(missing_ok=True)
     python_library.symlink_to(python_slice / "Python.framework/Python")
+    headers = python_slice / "Python.framework/Headers"
+    cflags = shlex.join(["-target", "arm64-apple-ios15.0", "-isysroot", sdk, "-I", str(headers)])
     cargo_target = working / "cargo-target"
     env.update(PYO3_CROSS="1", PYO3_CROSS_PYTHON_VERSION="3.15", PYO3_CROSS_LIB_DIR=str(python_target),
                OPENSSL_DIR=str(prefix), OPENSSL_STATIC="1", CC_aarch64_apple_ios=clang,
-               CFLAGS_aarch64_apple_ios=f"-target arm64-apple-ios15.0 -isysroot {sdk}",
+               CFLAGS_aarch64_apple_ios=cflags, CC_SHELL_ESCAPED_FLAGS="1",
                CARGO_TARGET_AARCH64_APPLE_IOS_LINKER=clang, CARGO_TARGET_DIR=str(cargo_target),
                CARGO_TARGET_AARCH64_APPLE_IOS_RUSTFLAGS="-C link-arg=-undefined -C link-arg=dynamic_lookup")
     subprocess.run(["rustup", "target", "add", TARGET], check=True)
