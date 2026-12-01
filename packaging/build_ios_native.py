@@ -68,6 +68,15 @@ def build_curl_extension(common: list[str], libcurl: Path, curl_source: Path, ou
 
 def build_cryptography(working: Path, xcframework: Path, source: Path, openssl: Path,
                        clang: str, sdk: str, output: Path) -> None:
+    # Cryptography 50's static OpenSSL workaround selects a macOS-only
+    # Clang runtime for all Apple targets. Xcode already supplies the iOS runtime.
+    build_script = source / "src/rust/cryptography-cffi/build.rs"
+    text = build_script.read_text()
+    original = 'target.contains("apple") && openssl_static'
+    if text.count(original) != 1:
+        raise SystemExit("The Cryptography Clang runtime workaround needs review")
+    build_script.write_text(text.replace(original, 'target.ends_with("apple-darwin") && openssl_static'))
+
     prefix = working / "openssl-ios"
     build = working / "openssl-build"
     build.mkdir(exist_ok=True)
