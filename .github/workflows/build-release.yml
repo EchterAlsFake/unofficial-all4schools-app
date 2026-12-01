@@ -45,11 +45,16 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libegl1 libopengl0 libgl1 libxkbcommon-x11-0 libxcb-cursor0 patchelf
-      - name: Build standalone app
+          sudo apt-get install -y --no-install-recommends libegl1 libopengl0 libgl1 libxkbcommon-x11-0 libxcb-cursor0
+      - name: Install desktop Python build tools
         run: |
           uv sync --locked
           uv pip install Nuitka==4.3.4 ordered-set==4.1.0
+      - name: Install the Linux patchelf Python package
+        if: runner.os == 'Linux'
+        run: uv pip install patchelf==0.19.3.0
+      - name: Build standalone app
+        run: |
           uv run --no-sync python packaging/build_desktop.py
           uv run --no-sync python -c "from pathlib import Path; Path('build/release').mkdir(parents=True, exist_ok=True)"
       - name: Install the pinned Certum signing tool
