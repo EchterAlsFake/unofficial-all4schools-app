@@ -63,7 +63,7 @@ def stage_dependencies(vendor: Path, native: Path) -> None:
         report = subprocess.check_output(["xcrun", "vtool", "-show-build", str(source)], text=True)
         if not re.search(r"^\s*platform IOS\s*$", report, re.MULTILINE):
             raise SystemExit(f"Expected an iOS device extension: {source}")
-        subprocess.run(["lipo", "-verify_arch", "arm64", str(source)], check=True)
+        subprocess.run(["lipo", str(source), "-verify_arch", "arm64"], check=True)
         shutil.copyfile(source, vendor / filename)
 
 
