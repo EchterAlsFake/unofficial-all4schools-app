@@ -225,3 +225,73 @@ def test_qml_submits_credentials_and_clears_password(tmp_path):
     assert asyncio.run(run_gui(app, state), loop_factory=lambda: QAsyncioEventLoop(app)) == 0
     assert calls == [("demo-user", "Synthetic Password ")]
     assert passwords_after_submit == [""]
+
+
+async def test_automatic_reports_need_separate_consent_and_do_not_replay(tmp_path, monkeypatch):
+    from unittest.mock import AsyncMock
+    from all4schools.diagnostics import GlitchTipClient
+
+    settings = settings_at(tmp_path)
+    settings.setValue("services/glitchtip", True)
+    reports = GlitchTipClient(__version__, "linux")
+    reports.send = AsyncMock()
+    reports.send_timing = AsyncMock()
+    state = AppState(DemoProvider(), settings, reports=reports)
+    provider = DemoProvider()
+    state.provider = provider
+    assert state.diagnosticMode == "manual"
+    state._show_demo_error()
+    state.setDiagnosticMode("automatic")
+    assert AppState(DemoProvider(), settings, reports=reports).diagnosticMode == "automatic"
+    await asyncio.sleep(0)
+    reports.send.assert_not_awaited()
+
+    state._show_demo_error()
+    await state._tasks["auto-error-demo_load_failed"]
+    state._show_demo_error()
+    reports.send.assert_awaited_once_with("demo_load_failed")
+
+    monkeypatch.setattr("all4schools.app.secrets.randbelow", lambda _: 1)
+    await state._fetch_week(provider, state._week, False)
+    monkeypatch.setattr("all4schools.app.secrets.randbelow", lambda _: 0)
+    await state._fetch_week(provider, state._week, True)
+    assert "auto-timing" not in state._tasks
+    await state._fetch_week(provider, state._week, False)
+    await state._tasks["auto-timing"]
+    reports.send_timing.assert_awaited_once()
+    assert state.loadMilliseconds == -1
+
+    reports.send.reset_mock()
+    state._record_error("update_check_failed")
+    pending = state._tasks["auto-error-update_check_failed"]
+    state.setDiagnosticMode("off")
+    await asyncio.gather(pending, return_exceptions=True)
+    state._show_demo_error()
+    await asyncio.sleep(0)
+    reports.send.assert_not_awaited()
+    assert not state.reportConsent
+    assert not settings.value("services/glitchtip", type=bool)
+    await state.close()
+
+
+async def test_load_started_before_automatic_consent_change_is_discarded(tmp_path, monkeypatch):
+    from unittest.mock import AsyncMock
+    from all4schools.diagnostics import GlitchTipClient
+
+    reports = GlitchTipClient(__version__, "linux")
+    reports.send_timing = AsyncMock()
+    state = AppState(DemoProvider(), settings_at(tmp_path), reports=reports)
+    provider = DemoProvider()
+    state.provider = provider
+    assert state.diagnosticMode == "off"
+    state.setDiagnosticMode("automatic")
+    monkeypatch.setattr("all4schools.app.secrets.randbelow", lambda _: 0)
+    async def slow_load(week):
+        state.setDiagnosticMode("off")
+        state.setDiagnosticMode("automatic")
+        return []
+    monkeypatch.setattr(provider, "timetable", slow_load)
+    await state._fetch_week(provider, state._week, False)
+    await asyncio.sleep(0)
+    reports.send_timing.assert_not_awaited()
+    await state.close()

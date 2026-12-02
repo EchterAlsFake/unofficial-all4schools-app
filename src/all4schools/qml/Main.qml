@@ -3125,31 +3125,77 @@ ApplicationWindow {
                                 text: window.backend.updateStatus
                             }
                             SettingDivider { visible: window.backend.updatesAvailable && window.backend.reportingAvailable }
-                            PreferenceSwitch {
-                                visible: window.backend.reportingAvailable
+                            Label {
+                                visible: window.backend.performanceAvailable
+                                Layout.leftMargin: 8
+                                Layout.topMargin: 8
+                                Layout.bottomMargin: 4
+                                text: qsTr("Technische Diagnosen")
+                                color: theme.ink
+                                font.bold: true
+                            }
+                            Body {
+                                visible: window.backend.performanceAvailable
                                 Layout.fillWidth: true
-                                text: window.backend.performanceAvailable ? qsTr("Diagnosen versenden") : qsTr("Fehlerberichte erlauben")
+                                Layout.leftMargin: 8
+                                Layout.rightMargin: 8
+                                text: qsTr("Im Automatikmodus sendet Planstunde Fehlercodes und gelegentlich die Ladezeit deines Stundenplans an GlitchTip. App-Version und Plattform werden mitgesendet. Schule, Konto und Unterrichtsdaten bleiben privat.")
+                            }
+                            GridLayout {
+                                visible: window.backend.performanceAvailable
+                                Layout.fillWidth: true
+                                Layout.topMargin: 6
+                                columns: width < 290 || window.textScale >= 1.4 && width < 440 ? 1 : 3
+                                Repeater {
+                                    model: [{value: "off", title: qsTr("Aus")},
+                                            {value: "manual", title: qsTr("Manuell")},
+                                            {value: "automatic", title: qsTr("Automatisch")}]
+                                    delegate: ChoiceButton {
+                                        required property var modelData
+                                        Layout.fillWidth: true
+                                        text: modelData.title
+                                        active: window.backend.diagnosticMode === modelData.value
+                                        Accessible.name: qsTr("Technische Diagnosen") + " · " + text
+                                        onClicked: window.backend.setDiagnosticMode(modelData.value)
+                                    }
+                                }
+                            }
+                            SettingAction {
+                                id: diagnosticExamples
+                                property bool expanded: false
+                                visible: window.backend.performanceAvailable
+                                text: expanded ? qsTr("Beispiele ausblenden") : qsTr("Was wird gesendet?")
+                                onClicked: expanded = !expanded
+                            }
+                            Body {
+                                visible: window.backend.performanceAvailable && diagnosticExamples.expanded
+                                Layout.fillWidth: true
+                                Layout.leftMargin: 8
+                                Layout.rightMargin: 8
+                                text: qsTr("Beispiel: Fehlercode timetable_load_failed oder Ladezeit 420 ms. Jede Meldung erhält eine zufällige ID. Im Automatikmodus wird etwa 1 % der erfolgreichen Aufrufe im Vordergrund gemessen. GlitchTip bewahrt Meldungen 90 Tage auf.")
+                            }
+                            PreferenceSwitch {
+                                visible: window.backend.reportingAvailable && !window.backend.performanceAvailable
+                                Layout.fillWidth: true
+                                text: qsTr("Fehlerberichte erlauben")
                                 checked: window.backend.reportConsent
                                 onToggled: window.backend.setReportConsent(checked)
                             }
                             Body {
-                                visible: window.backend.reportingAvailable
+                                visible: window.backend.reportingAvailable && !window.backend.performanceAvailable
                                 Layout.fillWidth: true
                                 Layout.leftMargin: 8
                                 Layout.rightMargin: 8
-                                Layout.bottomMargin: 8
-                                text: window.backend.performanceAvailable
-                                      ? qsTr("Du entscheidest bei jeder Meldung. GlitchTip erhält den Fehlercode oder die Ladezeit sowie App-Version und Plattform. Schuldaten bleiben privat. Ereignisse werden 90 Tage aufbewahrt.")
-                                      : qsTr("Beim Senden werden Fehlercode, App-Version und Plattform übertragen. Deine IP-Adresse wird für die Verbindung verarbeitet.")
+                                text: qsTr("Beim Senden werden Fehlercode, App-Version und Plattform übertragen. Deine IP-Adresse wird für die Verbindung verarbeitet.")
                             }
                             SettingAction {
-                                visible: window.backend.reportConsent
+                                visible: window.backend.reportConsent && window.backend.diagnosticMode !== "automatic"
                                 enabled: window.backend.canReport
                                 text: qsTr("Letzten Fehler melden")
                                 onClicked: window.backend.sendReport()
                             }
                             SettingAction {
-                                visible: window.backend.performanceAvailable && window.backend.reportConsent
+                                visible: window.backend.diagnosticMode === "manual"
                                 enabled: window.backend.loadMilliseconds >= 0 && !window.backend.reportBusy
                                 text: window.backend.loadMilliseconds >= 0
                                       ? qsTr("Ladezeit senden (%1 ms)").arg(window.backend.loadMilliseconds)

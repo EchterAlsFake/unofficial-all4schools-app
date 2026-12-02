@@ -162,6 +162,8 @@ class AppState(QObject):
         self._update_detail = ""
         self._report_status = ""
         self._latest_error = ""
+        self._report_generation = 0
+        self._auto_error_times: dict[str, float] = {}
         self._load_ms: int | None = None
         self._release = None
         self._tasks: dict[str, asyncio.Task] = {}
@@ -625,7 +627,15 @@ class AppState(QObject):
 
     @Property(bool, notify=servicesChanged)
     def reportConsent(self):
-        return self._consent("services/glitchtip" if self.performanceAvailable else "services/diagnostics")
+        return self.diagnosticMode != "off" if self.performanceAvailable else self._consent("services/diagnostics")
+
+    @Property(str, notify=servicesChanged)
+    def diagnosticMode(self):
+        if not self.performanceAvailable:
+            return "off"
+        default = "manual" if self._consent("services/glitchtip") else "off"
+        mode = self.settings.value("services/glitchtipMode", default, type=str)
+        return mode if mode in {"manual", "automatic"} else "off"
 
     @Property(bool, constant=True)
     def performanceAvailable(self):
@@ -833,7 +843,11 @@ class AppState(QObject):
             await self._fetch_week(provider, week, automatic)
 
     async def _fetch_week(self, provider: TimetableProvider, week: date, automatic: bool) -> None:
-        measure = not automatic and not self.demoMode and self.performanceAvailable and self.reportConsent
+        mode = self.diagnosticMode
+        generation = self._report_generation
+        measure = not automatic and not self.demoMode and (
+            mode == "manual" or (mode == "automatic" and secrets.randbelow(100) == 0)
+        )
         started = time.monotonic() if measure else None
         try:
             lessons = await provider.timetable(week)
@@ -851,7 +865,7 @@ class AppState(QObject):
                     self._show_demo_error()
                 else:
                     if self.performanceAvailable:
-                        self._latest_error = "timetable_load_failed"
+                        self._record_error("timetable_load_failed")
                         self.servicesChanged.emit()
                     self._timetable_error = QT_TRANSLATE_NOOP("AppState", "Der Stundenplan konnte nicht geladen werden.")
                     self.timetableChanged.emit()
@@ -859,10 +873,13 @@ class AppState(QObject):
         if self.provider is not provider:
             return
         if self._week == week:
-            if started is not None and self.reportConsent:
+            if started is not None and generation == self._report_generation:
                 duration = round((time.monotonic() - started) * 1000)
-                self._load_ms = duration if duration <= 3_600_000 else None
-                self.servicesChanged.emit()
+                if mode == "manual":
+                    self._load_ms = duration if duration <= 3_600_000 else None
+                    self.servicesChanged.emit()
+                elif duration <= 3_600_000 and not self._active("auto-timing"):
+                    self._start("auto-timing", self._send_automatic(self.reports.send_timing, duration))
             self._lessons = sorted(lessons, key=lambda item: item.starts)
             self._timetable_error = ""
             self.timetableChanged.emit()
@@ -1129,9 +1146,27 @@ class AppState(QObject):
         self._grades = sorted(grades, key=lambda item: (item.subject, -item.day.toordinal()))
         self.gradesChanged.emit()
 
+    def _record_error(self, code: str) -> None:
+        self._latest_error = code
+        if self.diagnosticMode != "automatic":
+            return
+        now = time.monotonic()
+        last = self._auto_error_times.get(code)
+        if last is None or now - last >= 60:
+            self._auto_error_times[code] = now
+            self._start("auto-error-" + code, self._send_automatic(self.reports.send, code))
+
+    async def _send_automatic(self, send, value) -> None:
+        try:
+            if self.diagnosticMode == "automatic":
+                await send(value)
+        except Exception:
+            # Delivery is best effort. Never report a failure of diagnostics itself.
+            pass
+
     def _show_demo_error(self) -> None:
         self._demo_error = True
-        self._latest_error = "demo_load_failed"
+        self._record_error("demo_load_failed")
         self.demoErrorChanged.emit()
         self.servicesChanged.emit()
 
@@ -1463,11 +1498,30 @@ class AppState(QObject):
     def setReportConsent(self, enabled):
         if self.reports is None:
             return
-        self.settings.setValue("services/glitchtip" if self.performanceAvailable else "services/diagnostics", enabled)
+        if self.performanceAvailable:
+            self.setDiagnosticMode("manual" if enabled else "off")
+            return
+        self.settings.setValue("services/diagnostics", enabled)
         if not enabled:
             self._load_ms = None
             self._cancel("report")
             self._report_status = ""
+        self.servicesChanged.emit()
+
+    @Slot(str)
+    def setDiagnosticMode(self, mode):
+        if not self.performanceAvailable or mode not in {"off", "manual", "automatic"} or mode == self.diagnosticMode:
+            return
+        self.settings.setValue("services/glitchtipMode", mode)
+        # Older builds only understand manual consent. Revocation must reach them too.
+        self.settings.setValue("services/glitchtip", mode == "manual")
+        self._report_generation += 1
+        self._load_ms = None
+        self._report_status = ""
+        self._auto_error_times.clear()
+        for key in list(self._tasks):
+            if key == "report" or key.startswith("auto-"):
+                self._cancel(key)
         self.servicesChanged.emit()
 
     @Slot()
@@ -1496,7 +1550,7 @@ class AppState(QObject):
             else:
                 self._update_status = QT_TRANSLATE_NOOP("AppState", "Die App ist auf dem aktuellen Stand.")
         except Exception:
-            self._latest_error = "update_check_failed"
+            self._record_error("update_check_failed")
             self._update_status = QT_TRANSLATE_NOOP("AppState", "Die Updateprüfung ist fehlgeschlagen.")
         self.servicesChanged.emit()
 
@@ -1519,13 +1573,13 @@ class AppState(QObject):
             self._update_detail = package.name
             self._release = None
         except Exception:
-            self._latest_error = "update_download_failed"
+            self._record_error("update_download_failed")
             self._update_status = QT_TRANSLATE_NOOP("AppState", "Das Updatepaket konnte nicht gespeichert oder geprüft werden.")
         self.servicesChanged.emit()
 
     @Slot()
     def sendTiming(self):
-        if self.performanceAvailable and self.reportConsent and self._load_ms is not None and not self.reportBusy:
+        if self.diagnosticMode == "manual" and self._load_ms is not None and not self.reportBusy:
             self._start("report", self._send_timing(self._load_ms))
 
     async def _send_timing(self, duration: int) -> None:
@@ -1540,7 +1594,7 @@ class AppState(QObject):
 
     @Slot()
     def sendReport(self):
-        if self.reports and self.reportConsent and self.canReport:
+        if self.reports and self.reportConsent and self.diagnosticMode != "automatic" and self.canReport:
             self._report_status = QT_TRANSLATE_NOOP("AppState", "Fehlercode wird gesendet …")
             self._start("report", self._send_report(self._latest_error))
             self.servicesChanged.emit()

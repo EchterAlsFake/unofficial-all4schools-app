@@ -1266,8 +1266,36 @@
         <translation>Download verified update</translation>
     </message>
     <message>
+        <source>Technische Diagnosen</source>
+        <translation>Technical diagnostics</translation>
+    </message>
+    <message>
+        <source>Im Automatikmodus sendet Planstunde Fehlercodes und gelegentlich die Ladezeit deines Stundenplans an GlitchTip. App-Version und Plattform werden mitgesendet. Schule, Konto und Unterrichtsdaten bleiben privat.</source>
+        <translation>In automatic mode, Planstunde sends error codes and occasional timetable load times to GlitchTip, along with the app version and platform. Your school, account and lessons stay private.</translation>
+    </message>
+    <message>
+        <source>Manuell</source>
+        <translation>Manual</translation>
+    </message>
+    <message>
+        <source>Automatisch</source>
+        <translation>Automatic</translation>
+    </message>
+    <message>
+        <source>Beispiele ausblenden</source>
+        <translation>Hide examples</translation>
+    </message>
+    <message>
+        <source>Was wird gesendet?</source>
+        <translation>What gets sent?</translation>
+    </message>
+    <message>
+        <source>Beispiel: Fehlercode timetable_load_failed oder Ladezeit 420 ms. Jede Meldung erhält eine zufällige ID. Im Automatikmodus wird etwa 1 % der erfolgreichen Aufrufe im Vordergrund gemessen. GlitchTip bewahrt Meldungen 90 Tage auf.</source>
+        <translation>Example: error code timetable_load_failed or a load time of 420 ms. Each report gets a random ID. Automatic mode measures about 1% of successful foreground loads. GlitchTip retains reports for 90 days.</translation>
+    </message>
+    <message>
         <source>Diagnosen versenden</source>
-        <translation>Enable diagnostic submissions</translation>
+        <translation type="vanished">Enable diagnostic submissions</translation>
     </message>
     <message>
         <source>Fehlerberichte erlauben</source>
@@ -1283,7 +1311,7 @@
     </message>
     <message>
         <source>Du entscheidest bei jeder Meldung. GlitchTip erhält den Fehlercode oder die Ladezeit sowie App-Version und Plattform. Schuldaten bleiben privat. Ereignisse werden 90 Tage aufbewahrt.</source>
-        <translation>You choose what to send each time. GlitchTip receives the error code or load time, app version and platform. School data stays private. Events are retained for 90 days.</translation>
+        <translation type="vanished">You choose what to send each time. GlitchTip receives the error code or load time, app version and platform. School data stays private. Events are retained for 90 days.</translation>
     </message>
     <message>
         <source>Ladezeit senden (%1 ms)</source>
