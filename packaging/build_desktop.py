@@ -2,6 +2,8 @@
 
 import argparse
 import configparser
+import json
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -61,12 +63,17 @@ def deploy_app(app: Path, destination: Path, dry_run: bool) -> None:
                "--nuitka-version", "4.3.4"]
     if dry_run:
         command.append("--dry-run")
-    subprocess.run(command, cwd=app, check=True)
+    env = os.environ.copy()
+    # Resolve the staged package, including its channel-specific release configuration.
+    env["PYTHONPATH"] = os.pathsep.join(filter(None, (str(app / "src"), env.get("PYTHONPATH"))))
+    subprocess.run(command, cwd=app, env=env, check=True)
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--dry-run", action="store_true")
+    parser.add_argument("--channel", choices=("stable", "beta"),
+                        help="Package the signed Planstunde direct-release channel")
     args = parser.parse_args()
 
     patch = [sys.executable, ROOT / "packaging/patch_qtasyncio.py", sys.prefix]
@@ -76,6 +83,13 @@ def main() -> None:
     output = ROOT / "build/desktop"
     app = output / "app"
     stage_app(app)
+    if args.channel:
+        origin = "https://planstunde.echteralsfake.me"
+        root = json.loads((ROOT / "packaging/channels/root.json").read_bytes())
+        config = {"update_url": f"{origin}/repo/planstunde/{args.channel}",
+                  "tuf_root": root, "channel": args.channel,
+                  "glitchtip": True}
+        (app / "src/all4schools/release_config.json").write_text(json.dumps(config), encoding="utf-8")
     if args.dry_run:
         deploy_app(app, output, dry_run=True)
         return
@@ -90,6 +104,11 @@ def main() -> None:
         bundle = staged / name
         if not bundle.is_dir():
             raise SystemExit(f"Build did not create {name}")
+        if args.channel:
+            configs = list(bundle.rglob("all4schools/release_config.json"))
+            expected = (app / "src/all4schools/release_config.json").read_bytes()
+            if len(configs) != 1 or configs[0].read_bytes() != expected:
+                raise SystemExit("Packaged update channel differs from the staged configuration")
         target = output / name
         previous = staged / "previous"
         if target.exists():

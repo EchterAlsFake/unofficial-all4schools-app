@@ -60,12 +60,20 @@ def release_services() -> tuple[ReleaseClient | None, DiagnosticClient | None, S
         parsed = urlsplit(update_url)
         if parsed.query:
             raise ValueError("The update URL must not contain a query")
-        key = base64.b64decode(configured["release_public_key"], validate=True)
-        if len(key) != 32:
-            raise ValueError("Expected a raw Ed25519 release public key")
         machine = platform.machine().lower()
         arch = {"amd64": "x86_64", "aarch64": "arm64"}.get(machine, machine)
-        updates = ReleaseClient(update_url, key, platform_id, arch)
+        if "tuf_root" in configured:
+            from .tuf_releases import TufReleaseClient
+
+            cache = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.AppLocalDataLocation)
+            updates = TufReleaseClient(update_url, json.dumps(configured["tuf_root"]).encode(),
+                                       platform_id, arch, configured.get("channel", "stable"),
+                                       Path(cache) / "update-metadata")
+        else:
+            key = base64.b64decode(configured["release_public_key"], validate=True)
+            if len(key) != 32:
+                raise ValueError("Expected a raw Ed25519 release public key")
+            updates = ReleaseClient(update_url, key, platform_id, arch)
     if report_url and urlsplit(report_url).query:
         raise ValueError("The diagnostics URL must not contain a query")
     reports = DiagnosticClient(report_url, __version__, platform_id) if report_url else None

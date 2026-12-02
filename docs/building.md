@@ -17,7 +17,7 @@ Builds are staged under `build/desktop/`. The standalone bundle omits Qt's QML d
 
 ## Signed release artifacts
 
-Run **Build release artifacts** manually from the trusted branch. It builds a Windows x86-64 portable ZIP, a macOS ARM64 DMG, a Linux x86-64 archive and, by default, an iOS ARM64 IPA. The separate **Build iOS** workflow produces a device IPA for re-signing.
+Run **Build and publish Planstunde** from `main`. Choose a version, channel, desktop platforms and publication destination. The optional iOS ARM64 IPA uses the signing environment's provisioning profile. **Build iOS** produces a separate device IPA for re-signing. [Publication instructions](release-services.md#desktop-update-channel).
 
 Add the following secrets to the repository's `signing` environment.
 

@@ -1,0 +1,58 @@
+name: Publish a verified Planstunde build
+
+on:
+  workflow_call:
+    inputs:
+      source_run:
+        type: string
+        required: true
+      destination:
+        type: string
+        required: true
+  workflow_dispatch:
+    inputs:
+      source_run:
+        description: Successful Build and publish Planstunde run ID from main
+        type: string
+        required: true
+      destination:
+        description: Publish the original verified desktop binaries
+        type: choice
+        options: [github, github-and-updates]
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    environment: update-publishing
+    concurrency:
+      group: publish-planstunde-release
+      cancel-in-progress: false
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78
+      - name: Publish verified build
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_RUN: ${{ inputs.source_run }}
+          DESTINATION: ${{ inputs.destination }}
+          FEED_AUTHORIZATION_KEY: ${{ secrets.PLANSTUNDE_FEED_AUTHORIZATION_KEY }}
+        run: uv run --no-project --python 3.13 --with cryptography==50.0.2 python packaging/publish_release.py
+      - name: Confirm public channel offers the selected signed packages
+        if: inputs.destination == 'github-and-updates'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_RUN: ${{ inputs.source_run }}
+        run: |
+          gh run download "$SOURCE_RUN" --name release-identity --dir "$RUNNER_TEMP/receipt"
+          uv run --no-project --python 3.13 --with tuf==7.0.1 --with cryptography==50.0.2 \
+            python packaging/check_feed.py "$RUNNER_TEMP/receipt/identity.json"

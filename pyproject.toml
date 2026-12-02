@@ -15,6 +15,7 @@ dependencies = [
     "cryptography==50.0.2",
     "curl-cffi==0.17.0",
     "eaf-base-api==4.3.1",
+    "tuf>=7,<8 ; sys_platform != 'android' and sys_platform != 'ios'",
     "tzdata>=2025.2",
 ]
 
@@ -51,6 +52,8 @@ files = [
     "src/all4schools/portal.py",
     "src/all4schools/preferences.py",
     "src/all4schools/releases.py",
+    "src/all4schools/report_contract.py",
+    "src/all4schools/tuf_releases.py",
     "src/all4schools/schema_reports.py",
     "src/all4schools/schools.py",
     "src/all4schools/schools.json",

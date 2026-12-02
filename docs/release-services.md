@@ -4,11 +4,23 @@ The default GlitchTip destination is set in the [release configuration](../src/a
 
 ## Desktop update channel
 
-Add `update_url` and `release_public_key` to the release configuration. Use an HTTPS base URL and the base64 encoding of the raw 32-byte Ed25519 public key. Keep the private key offline. This channel is for direct desktop builds. Mobile store builds use store updates.
+In GitHub Actions, run **Build and publish Planstunde** on `main`. Enter a three-part version such as `1.0.1`, select `stable` or `beta`, then choose the desktop platforms and destination. The workflow embeds that version and channel in the app before packaging.
 
-- Upload the signed native installer at `packages/<filename>`.
-- Run `uv run --no-sync python packaging/sign_release.py <installer> --key <offline-pem> --version <x.y.z> --platform <linux|windows|macos> --arch <x86_64|arm64> --output <manifest>`.
-- Publish the manifest at `metadata/<platform>-<arch>.json` after the installer is available. Refresh metadata within its 30-day validity window. The app remembers the highest verified version, checks the signature, expiry, target, and package hash, and saves verified downloads for normal installation.
+| Destination | Result |
+| --- | --- |
+| `build-only` | Download verified binaries and SHA-256 files from the Actions run. |
+| `github` | Create a GitHub Release with the selected desktop packages and checksums. |
+| `github-and-updates` | Publish the GitHub Release and authorize its exact bytes for the selected update feed. The run verifies the public signed offers after delivery. |
+
+To publish a successful build-only run later, run **Publish a verified Planstunde build** on `main` with its run ID while the artifacts are available. Each version/channel tag is immutable. Choose the feed destination on first publication. Stable tags use `v1.0.1`; Beta uses `v1.0.1-beta`. Build separately for each channel because its URL is embedded. A release must pass verification on every selected platform. An update to a subset of platforms preserves the previous offers for the others.
+
+Windows x64 ships as an Authenticode-signed portable ZIP, Linux x64 as a tar.xz archive and Apple Silicon macOS as a signed and notarized DMG. The optional provisioned iOS IPA stays in Actions for its intended devices. Android uses its separate packaging process.
+
+**What an update check sends.** When update checks are enabled, the desktop client requests TUF metadata from `https://planstunde.echteralsfake.me/repo/planstunde/<channel>/metadata/`. The request goes directly to that host. Installing a direct build supplies the public trust root. The client verifies signatures, expiry, version, product, channel and platform before offering the download. Choosing Download fetches the content-addressed package from the same host and verifies its size and digest before saving it for manual installation. A check or download exposes the connection IP to the host. The update protocol sends no account, school or device ID. [Client implementation](../src/all4schools/tuf_releases.py).
+
+The Acer checks GitHub Releases roughly every three minutes. A separate CI signature authorizes the release version, channel, source commit, run ID and package digests. The Acer verifies the authorization and GitHub asset digests, then publishes one signed snapshot for the selected platforms. It renews metadata daily, including when there are no new releases. The TUF timestamp expires in seven days. [Build workflow](../.github/workflows/build-release.yml) · [Publication workflow](../.github/workflows/publish-release.yml).
+
+Older direct builds can use the original Ed25519 manifest format with `update_url` and `release_public_key`. The app retains that client for builds configured with those fields.
 
 ## Diagnostics
 

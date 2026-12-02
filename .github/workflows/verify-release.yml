@@ -3,6 +3,12 @@ name: Verify release artifacts
 on:
   workflow_call:
     inputs:
+      expected_matrix:
+        type: string
+        default: ''
+      expect_ios:
+        type: boolean
+        default: false
       run_id:
         required: true
         type: string
@@ -28,6 +34,8 @@ jobs:
         id: inventory
         env:
           GH_TOKEN: ${{ github.token }}
+          EXPECTED_MATRIX: ${{ inputs.expected_matrix }}
+          EXPECT_IOS: ${{ inputs.expect_ios }}
           RELEASE_RUN_ID: ${{ inputs.run_id }}
         run: |
           [[ "$RELEASE_RUN_ID" =~ ^[0-9]+$ ]]
@@ -50,6 +58,11 @@ jobs:
           if [[ -z "$artifacts" ]]; then
             echo "No supported release artifacts are available for this run."
             exit 1
+          fi
+          if [[ -n "$EXPECTED_MATRIX" ]]; then
+            jq -en --argjson actual "$artifacts" --argjson matrix "$EXPECTED_MATRIX" --arg ios "$EXPECT_IOS" '
+              ($actual | map(.name) | sort) ==
+              (($matrix | map(.artifact)) + (if $ios == "true" then ["Planstunde-ios-arm64.ipa"] else [] end) | sort)'
           fi
           echo "artifacts=$artifacts" >> "$GITHUB_OUTPUT"
 

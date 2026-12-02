@@ -10,22 +10,15 @@ import re
 from tempfile import NamedTemporaryFile
 from urllib.parse import quote
 
+from .report_contract import version_key
 from .transport import DirectTransport, https_origin
 
 
-_VERSION = re.compile(r"(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})(?:\.(0|[1-9][0-9]{0,5}))?")
 _FILENAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}")
 _SHA256 = re.compile(r"[0-9a-f]{64}")
 MAX_METADATA = 32 * 1024
 MAX_PACKAGE = 512 * 1024 * 1024
-PACKAGE_SUFFIXES = {"linux": {".appimage", ".deb", ".rpm"}, "windows": {".exe", ".msi"}, "macos": {".dmg", ".pkg"}}
-
-
-def version_key(version: str) -> tuple[int, int, int]:
-    match = _VERSION.fullmatch(version) if isinstance(version, str) else None
-    if match is None:
-        raise ValueError("Expected a numeric release version")
-    return int(match[1]), int(match[2]), int(match[3] or 0)
+PACKAGE_SUFFIXES = {"linux": {".appimage", ".deb", ".rpm", ".tar.xz"}, "windows": {".exe", ".msi", ".zip"}, "macos": {".dmg", ".pkg"}}
 
 
 class InvalidRelease(ValueError):
@@ -64,7 +57,7 @@ def verify_release(
             or manifest["arch"] != arch
             or expires <= now
             or not _FILENAME.fullmatch(filename)
-            or Path(filename).suffix.lower() not in PACKAGE_SUFFIXES[platform]
+            or not filename.lower().endswith(tuple(PACKAGE_SUFFIXES[platform]))
             or not _SHA256.fullmatch(digest)
             or type(size) is not int
             or not 0 < size <= MAX_PACKAGE
@@ -98,24 +91,28 @@ class ReleaseClient:
         if release.expires <= datetime.now(UTC):
             raise InvalidRelease("The release metadata has expired")
         url = f"{self.base_url}/packages/{quote(release.filename)}"
-        digest = hashlib.sha256()
-        remaining = release.size
-        destination = directory / release.filename
-        temporary_path = None
-        try:
-            async with self.transport.open("GET", url, timeout=300) as response:
-                with NamedTemporaryFile(dir=directory, prefix=".all4schools-", delete=False) as target:
-                    temporary_path = Path(target.name)
-                    async for chunk in response.aiter_content():
-                        remaining -= len(chunk)
-                        if remaining < 0:
-                            raise InvalidRelease("Downloaded package exceeds the signed size")
-                        digest.update(chunk)
-                        target.write(chunk)
-            if remaining or digest.hexdigest() != release.sha256:
-                raise InvalidRelease("Downloaded package failed verification")
-            destination.hardlink_to(temporary_path)
-            return destination
-        finally:
-            if temporary_path is not None:
-                temporary_path.unlink(missing_ok=True)
+        return await download_verified(self.transport, url, release, directory)
+
+
+async def download_verified(transport: DirectTransport, url: str, release: Release, directory: Path) -> Path:
+    digest = hashlib.sha256()
+    remaining = release.size
+    destination = directory / release.filename
+    temporary_path = None
+    try:
+        async with transport.open("GET", url, timeout=300) as response:
+            with NamedTemporaryFile(dir=directory, prefix=".all4schools-", delete=False) as target:
+                temporary_path = Path(target.name)
+                async for chunk in response.aiter_content():
+                    remaining -= len(chunk)
+                    if remaining < 0:
+                        raise InvalidRelease("Downloaded package exceeds the signed size")
+                    digest.update(chunk)
+                    target.write(chunk)
+        if remaining or digest.hexdigest() != release.sha256:
+            raise InvalidRelease("Downloaded package failed verification")
+        destination.hardlink_to(temporary_path)
+        return destination
+    finally:
+        if temporary_path is not None:
+            temporary_path.unlink(missing_ok=True)
