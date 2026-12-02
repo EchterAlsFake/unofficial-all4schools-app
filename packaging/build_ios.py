@@ -15,6 +15,7 @@ import sys
 import tomllib
 
 from all4schools import APP_NAME, BUNDLE_ID, __version__
+from bundle_licenses import build as build_licenses
 from build_ios_native import prepare_native
 from mobile_inputs import QML_FILES, ROOT, patch_wheel, stage_app, verify_asset
 
@@ -101,6 +102,7 @@ def main() -> None:
     patch_wheel(wheel, native_wheel)
     app = working / "app"
     stage_app(app)
+    build_licenses(app / "Legal", "ios", xcframework / "lib/python3.15/LICENSE.txt")
     vendor = working / "vendor"
     if vendor.exists():
         shutil.rmtree(vendor)
@@ -136,6 +138,7 @@ def main() -> None:
     framework_path = shlex.quote(os.path.relpath(xcframework, output))
     shell = (
         f'set -e\nrsync -a {shlex.quote(str(app / "src") + "/")} "$CODESIGNING_FOLDER_PATH/src/"\n'
+        f'rsync -a {shlex.quote(str(app / "Legal") + "/")} "$CODESIGNING_FOLDER_PATH/Legal/"\n'
         f'cp {shlex.quote(str(app / "main.py"))} "$CODESIGNING_FOLDER_PATH/main.py"\n'
         f'rsync -a {shlex.quote(str(vendor) + "/")} "$CODESIGNING_FOLDER_PATH/packages/"\n'
         f'cp -R {shlex.quote(str(IOS_RESOURCES / "de.lproj"))} {shlex.quote(str(IOS_RESOURCES / "en.lproj"))} "$CODESIGNING_FOLDER_PATH/"\n'

@@ -1,0 +1,2 @@
+LICENSE text eol=lf
+packaging/licenses/** text eol=lf -whitespace

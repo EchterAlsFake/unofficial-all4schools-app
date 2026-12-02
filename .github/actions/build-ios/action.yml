@@ -49,3 +49,4 @@ runs:
         uv run --no-sync python build/ios/PySide6-to-iOS/scripts/package-ipa.py \
           --app build/ios/derived/Build/Products/Release-iphoneos/Planstunde.app \
           --output "$RUNNER_TEMP/planstunde-ios/Planstunde-ios-arm64-resign.ipa" --display-name Planstunde
+        uv run --no-sync python packaging/bundle_licenses.py "$RUNNER_TEMP/planstunde-ios/Planstunde-ios-arm64-resign.ipa"

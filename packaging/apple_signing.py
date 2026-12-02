@@ -20,6 +20,7 @@ from tempfile import TemporaryDirectory
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from all4schools import APP_NAME, BUNDLE_ID
+from bundle_licenses import verify_package
 
 
 MACHO_MAGIC = {bytes.fromhex(value) for value in (
@@ -122,6 +123,7 @@ def verify_mac_image(image):
         run("hdiutil", "attach", "-readonly", "-nobrowse", "-mountpoint", mount, image)
         try:
             app = mount / f"{APP_NAME}.app"
+            verify_package(app / "Contents/Resources/Legal")
             info = plistlib.loads((app / "Contents" / "Info.plist").read_bytes())
             if info["CFBundleIdentifier"] != BUNDLE_ID:
                 raise SystemExit("Unexpected bundle identifier inside the macOS image")

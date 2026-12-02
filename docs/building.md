@@ -1,6 +1,6 @@
 # Build Planstunde
 
-The app uses Python 3.15 and Qt for Python 6.12. The repository includes adaptations of the owner's Porn Fetch QtAsyncio and deployment scripts and Android native recipes. The original scripts came from `16f239477516ffc927a1f7d5979c49a61425d2ec`. Preserve Qt and dependency notices and confirm rights to redistribute the reused helpers and native dependencies before releasing a binary.
+The app uses Python 3.15 and Qt for Python 6.12. The repository includes adaptations of the owner's Porn Fetch QtAsyncio and deployment scripts and Android native recipes. The original scripts came from `16f239477516ffc927a1f7d5979c49a61425d2ec`. The owner's adaptations are available under the project's AGPL-3.0-or-later license. The [notice inventory](../packaging/licenses.md) records the third-party sources.
 
 The default Android, iOS and macOS identifier is `me.echteralsfake.planstunde`. The app uses `EchterAlsFake` as its Qt organization and `planstunde.echteralsfake.me` as its organization domain.
 
@@ -15,6 +15,8 @@ uv run --no-sync python packaging/build_desktop.py
 
 Builds are staged under `build/desktop/`. The standalone bundle omits Qt's QML debugging plugins. On Linux, if `strip` is available, the builder also removes debug information from the packaged curl wrapper. Check startup, window resizing, file dialogs, shutdown and HTTPS before distributing a build. Sign public installers with the platform's signing tools and include the corresponding source and dependency notices.
 
+Standalone desktop and iOS bundles include `Legal/license.txt` and `Legal/third_party_notices.txt`. On macOS they are in `Contents/Resources/Legal/`. Android APKs include both files in `res/raw/`. The notices identify the application source revision for builds from Git.
+
 ## Signed release artifacts
 
 Run **Build and publish Planstunde** from `main`. Choose a version, channel, desktop platforms and publication destination. The optional iOS ARM64 IPA uses the signing environment's provisioning profile. **Build iOS** produces a separate device IPA for re-signing. [Publication instructions](release-services.md#desktop-update-channel).
@@ -27,7 +29,7 @@ Add the following secrets to the repository's `signing` environment.
 | macOS | `MACOS_CERT_P12_BASE64`, `MACOS_CERT_PASSWORD`, `APPLE_ID`, `APPLE_APP_PASSWORD` and `APPLE_TEAM_ID` |
 | iOS | `IOS_CERT_P12_BASE64` (or `IOS_CERT_12_BASE64`), `IOS_CERT_PASSWORD`, `IOS_PROVISION_PROFILE_BASE64` and `APPLE_TEAM_ID` |
 
-The macOS certificate is a **Developer ID Application** identity. The iOS certificate is an **Apple Distribution** identity authorized by an Ad Hoc or App Store Connect profile for `me.echteralsfake.planstunde`. Ad Hoc profiles authorize installation on the devices listed in the profile. App Store Connect profiles are for submission to Apple. This workflow produces artifacts for review and has no publishing step.
+The macOS certificate is a **Developer ID Application** identity. The iOS certificate is an **Apple Distribution** identity authorized by an Ad Hoc or App Store Connect profile for `me.echteralsfake.planstunde`. Ad Hoc profiles authorize installation on the devices listed in the profile. App Store Connect profiles are for submission to Apple. The provisioned iOS IPA stays in Actions. The chosen destination controls desktop publication.
 
 **Verify release artifacts** downloads each published file and verifies its SHA-256 checksum. The build calls this workflow automatically. To verify an existing run without rebuilding, dispatch it with that run ID. Windows verifies Authenticode signatures inside the ZIP. macOS verifies the Developer ID signatures and the stapled notarization ticket. iOS checks the app and nested signatures, embedded profile, certificate and entitlements. Linux ships as a checksum-verified archive. Run `python3 packaging/release_artifact.py --verify <archive>` beside the downloaded checksum for an additional local check.
 

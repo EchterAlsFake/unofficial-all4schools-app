@@ -11,6 +11,7 @@ import sys
 from tempfile import TemporaryDirectory
 
 from all4schools import APP_NAME, BUNDLE_ID, ORGANIZATION_NAME, __version__
+from bundle_licenses import build as build_licenses
 from mobile_inputs import QML_FILES, ROOT, stage_app
 
 
@@ -104,6 +105,8 @@ def main() -> None:
         bundle = staged / name
         if not bundle.is_dir():
             raise SystemExit(f"Build did not create {name}")
+        resources = bundle / "Contents/Resources" if sys.platform == "darwin" else bundle
+        build_licenses(resources / "Legal", sys.platform)
         if args.channel:
             configs = list(bundle.rglob("all4schools/release_config.json"))
             expected = (app / "src/all4schools/release_config.json").read_bytes()

@@ -28,7 +28,7 @@ Homepage = "https://planstunde.echteralsfake.me"
 Repository = "https://github.com/EchterAlsFake/unofficial-all4schools-app"
 
 [dependency-groups]
-dev = ["pytest>=9,<10", "pytest-asyncio>=1,<2"]
+dev = ["packaging>=24", "pytest>=9,<10", "pytest-asyncio>=1,<2"]
 
 [tool.uv.build-backend]
 module-name = "all4schools"

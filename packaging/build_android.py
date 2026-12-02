@@ -17,6 +17,7 @@ from PySide6.QtGui import QImage, QPainter
 from PySide6.QtSvg import QSvgRenderer
 
 from all4schools import APP_NAME, BUNDLE_ID, __version__
+from bundle_licenses import build as build_licenses, verify_package
 from mobile_inputs import QML_FILES, ROOT, patch_wheel, sha256, stage_app, verify_asset
 from patch_android_deploy import P4A_REVISION
 from android_runtime import ANDROID_ABIS, BOOTSTRAP_MODULES, qml_imports, select_android_wheel
@@ -177,6 +178,7 @@ def main() -> None:
     stage_app(app)
     branding = working / "launcher"
     stage_launcher_assets(branding)
+    build_licenses(branding / "res/raw", "android")
 
     pins = {item["name"]: item["version"] for item in tomllib.loads(
         (ROOT / "uv.lock").read_text()
@@ -235,6 +237,8 @@ def main() -> None:
     environment["VIRTUAL_ENV"] = sys.prefix
     environment["PYTHONUNBUFFERED"] = "1"
     subprocess.run(command, cwd=app, env=environment, check=True)
+    if not args.dry_run:
+        verify_package(working / f"{PACKAGE_NAME}-{__version__}-{abi}-debug.apk")
 
 
 if __name__ == "__main__":
