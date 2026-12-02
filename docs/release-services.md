@@ -1,6 +1,6 @@
 # Optional release services
 
-The source build starts with an empty [release configuration](../src/all4schools/release_config.json). The app presents settings for services configured at build time. Update checks, diagnostic submission and experimental schema submissions have separate controls. For ordinary use, school data stays on the device and its school service.
+The default GlitchTip destination is set in the [release configuration](../src/all4schools/release_config.json). The app presents settings for services configured at build time. Update checks, diagnostic submission and experimental schema submissions have separate controls. For ordinary use, school data stays on the device and its school service.
 
 ## Desktop update channel
 
@@ -12,7 +12,9 @@ Add `update_url` and `release_public_key` to the release configuration. Use an H
 
 ## Diagnostics
 
-Set `diagnostics_url` to the HTTPS address of the `/diagnostics` receiver. The server only stores aggregate counts for known app versions, platform names, and fixed error codes. Each submission is initiated by the user.
+With `"glitchtip": true`, the app offers two manual submissions. After opting in under Settings, send the latest fixed error code or the displayed duration of a successful foreground timetable load. Only the duration is measured. A timing is anchored to its submission time. Each event includes a fresh random event ID, the app version and platform. Timings also use fresh trace and span IDs. The client sends no school identifier, lesson, portal URL, exception text, login, device identifier, cookies or headers from school requests. Turning off diagnostics clears the pending timing. Errors and transactions go to the operator’s self-hosted GlitchTip at `errors.ops.echteralsfake.me`, configured for 90 days of event retention. The ingress processes the connection IP and strips identifying headers before forwarding the envelope. [Client payload and transport](../src/all4schools/diagnostics.py).
+
+For the legacy aggregate receiver, omit `glitchtip` and set `diagnostics_url` to the HTTPS address of the `/diagnostics` receiver. The server only stores aggregate counts for known app versions, platform names, and fixed error codes. Each submission is initiated by the user.
 
 Run the ASGI receiver behind your HTTPS ingress. This command binds it to the local loopback interface.
 

@@ -113,6 +113,38 @@ async def test_optional_services_require_consent_and_explicit_report(tmp_path):
     await state.close()
 
 
+async def test_timetable_timing_needs_new_consent_and_an_explicit_send(tmp_path):
+    from unittest.mock import AsyncMock
+    from all4schools.diagnostics import GlitchTipClient
+
+    settings = settings_at(tmp_path)
+    settings.setValue("services/diagnostics", True)
+    reports = GlitchTipClient(__version__, "linux")
+    reports.send_timing = AsyncMock()
+    state = AppState(DemoProvider(), settings, reports=reports)
+    provider = DemoProvider()  # A separate provider stands in for a signed-in school.
+    state.provider = provider
+    await state._fetch_week(provider, state._week, False)
+    assert not state.reportConsent and state.loadMilliseconds == -1
+    state.setReportConsent(True)
+    await state._fetch_week(provider, state._week, True)
+    assert state.loadMilliseconds == -1
+    await state._fetch_week(provider, state._week, False)
+    duration = state.loadMilliseconds
+    assert duration >= 0
+    reports.send_timing.assert_not_awaited()
+    state.sendTiming()
+    await state._tasks["report"]
+    reports.send_timing.assert_awaited_once_with(duration)
+    assert state.loadMilliseconds == -1
+    await state._fetch_week(provider, state._week, False)
+    state.setReportConsent(False)
+    state.sendTiming()
+    assert state.loadMilliseconds == -1
+    reports.send_timing.assert_awaited_once()
+    await state.close()
+
+
 def test_qml_runs_on_patched_qt_loop(tmp_path):
     app = QGuiApplication.instance() or QGuiApplication([])
     app.setQuitOnLastWindowClosed(False)

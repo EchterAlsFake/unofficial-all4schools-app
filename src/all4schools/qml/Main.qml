@@ -3128,7 +3128,7 @@ ApplicationWindow {
                             PreferenceSwitch {
                                 visible: window.backend.reportingAvailable
                                 Layout.fillWidth: true
-                                text: qsTr("Fehlerberichte erlauben")
+                                text: window.backend.performanceAvailable ? qsTr("Diagnosen versenden") : qsTr("Fehlerberichte erlauben")
                                 checked: window.backend.reportConsent
                                 onToggled: window.backend.setReportConsent(checked)
                             }
@@ -3138,13 +3138,23 @@ ApplicationWindow {
                                 Layout.leftMargin: 8
                                 Layout.rightMargin: 8
                                 Layout.bottomMargin: 8
-                                text: qsTr("Beim Senden werden Fehlercode, App-Version und Plattform übertragen. Deine IP-Adresse wird für die Verbindung verarbeitet.")
+                                text: window.backend.performanceAvailable
+                                      ? qsTr("Du entscheidest bei jeder Meldung. GlitchTip erhält den Fehlercode oder die Ladezeit sowie App-Version und Plattform. Schuldaten bleiben privat. Ereignisse werden 90 Tage aufbewahrt.")
+                                      : qsTr("Beim Senden werden Fehlercode, App-Version und Plattform übertragen. Deine IP-Adresse wird für die Verbindung verarbeitet.")
                             }
                             SettingAction {
                                 visible: window.backend.reportConsent
                                 enabled: window.backend.canReport
                                 text: qsTr("Letzten Fehler melden")
                                 onClicked: window.backend.sendReport()
+                            }
+                            SettingAction {
+                                visible: window.backend.performanceAvailable && window.backend.reportConsent
+                                enabled: window.backend.loadMilliseconds >= 0 && !window.backend.reportBusy
+                                text: window.backend.loadMilliseconds >= 0
+                                      ? qsTr("Ladezeit senden (%1 ms)").arg(window.backend.loadMilliseconds)
+                                      : qsTr("Schulstundenplan öffnen, um die Ladezeit zu messen")
+                                onClicked: window.backend.sendTiming()
                             }
                             Body {
                                 Layout.fillWidth: true

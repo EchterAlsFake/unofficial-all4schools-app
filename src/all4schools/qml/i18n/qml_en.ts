@@ -299,6 +299,14 @@
         <source>Der Fehlercode konnte nicht gesendet werden.</source>
         <translation>The error code could not be sent.</translation>
     </message>
+    <message>
+        <source>Ladezeit gesendet.</source>
+        <translation>Load time sent.</translation>
+    </message>
+    <message>
+        <source>Ladezeit konnte nicht gesendet werden.</source>
+        <translation>Could not send the load time.</translation>
+    </message>
 </context>
 <context>
     <name>DemoProvider</name>
@@ -1258,6 +1266,10 @@
         <translation>Download verified update</translation>
     </message>
     <message>
+        <source>Diagnosen versenden</source>
+        <translation>Enable diagnostic submissions</translation>
+    </message>
+    <message>
         <source>Fehlerberichte erlauben</source>
         <translation>Allow error reports</translation>
     </message>
@@ -1268,6 +1280,18 @@
     <message>
         <source>Letzten Fehler melden</source>
         <translation>Report last error</translation>
+    </message>
+    <message>
+        <source>Du entscheidest bei jeder Meldung. GlitchTip erhält den Fehlercode oder die Ladezeit sowie App-Version und Plattform. Schuldaten bleiben privat. Ereignisse werden 90 Tage aufbewahrt.</source>
+        <translation>You choose what to send each time. GlitchTip receives the error code or load time, app version and platform. School data stays private. Events are retained for 90 days.</translation>
+    </message>
+    <message>
+        <source>Ladezeit senden (%1 ms)</source>
+        <translation>Send load time (%1 ms)</translation>
+    </message>
+    <message>
+        <source>Schulstundenplan öffnen, um die Ladezeit zu messen</source>
+        <translation>Open your school timetable to measure its load time</translation>
     </message>
 </context>
 <context>

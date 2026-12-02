@@ -43,7 +43,7 @@ class DirectTransport:
     @asynccontextmanager
     async def open(
         self, method: str, url: str, *, payload: dict[str, Any] | None = None,
-        timeout: int = 20, bearer: str | None = None,
+        timeout: int = 20, bearer: str | None = None, envelope: bytes | None = None,
     ) -> AsyncIterator[Response]:
         if https_origin(url) != self.origin:
             raise ValueError("Request must stay on the configured origin")
@@ -55,6 +55,8 @@ class DirectTransport:
         config.timeout = timeout
         core = BaseCore(configuration=config)
         headers = {"Accept-Encoding": "identity"}
+        if envelope is not None:
+            headers["Content-Type"] = "application/x-sentry-envelope"
         if bearer is not None:
             headers["Authorization"] = f"Bearer {bearer}"
 
@@ -68,6 +70,7 @@ class DirectTransport:
                 assert session is not None
                 async with session.stream(
                     method, url, json=payload, allow_redirects=False,
+                    **({"content": envelope} if envelope is not None else {}),
                     headers=headers,
                 ) as response:
                     try:

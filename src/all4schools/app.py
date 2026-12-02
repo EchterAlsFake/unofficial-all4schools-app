@@ -11,6 +11,7 @@ from pathlib import Path
 import platform
 import secrets
 import sys
+import time
 from urllib.parse import urlsplit
 
 from PySide6.QtAsyncio import QAsyncioEventLoop
@@ -24,7 +25,7 @@ from PySide6.QtQml import QQmlApplicationEngine
 from . import APP_DOMAIN, APP_NAME, BUNDLE_ID, ORGANIZATION_NAME, __version__
 from .background import BackgroundMonitor, DesktopMonitor, platform_monitor
 from .biometrics import BiometricError, BiometricVault, Prompt, Result, platform_biometrics
-from .diagnostics import DiagnosticClient, platform_name
+from .diagnostics import DiagnosticClient, GlitchTipClient, platform_name
 from .display import DisplayOutline
 from .notifications import POLL_SECONDS, Notifier, platform_notifier, upcoming_changes
 from .portal import (
@@ -68,6 +69,8 @@ def release_services() -> tuple[ReleaseClient | None, DiagnosticClient | None, S
     if report_url and urlsplit(report_url).query:
         raise ValueError("The diagnostics URL must not contain a query")
     reports = DiagnosticClient(report_url, __version__, platform_id) if report_url else None
+    if configured.get("glitchtip"):
+        reports = GlitchTipClient(__version__, platform_id)
     schema_url = configured.get("schema_report_url")
     return updates, reports, SchemaReportClient(schema_url) if schema_url else None
 
@@ -151,6 +154,7 @@ class AppState(QObject):
         self._update_detail = ""
         self._report_status = ""
         self._latest_error = ""
+        self._load_ms: int | None = None
         self._release = None
         self._tasks: dict[str, asyncio.Task] = {}
         self._retiring: set[asyncio.Task] = set()
@@ -613,7 +617,19 @@ class AppState(QObject):
 
     @Property(bool, notify=servicesChanged)
     def reportConsent(self):
-        return self._consent("services/diagnostics")
+        return self._consent("services/glitchtip" if self.performanceAvailable else "services/diagnostics")
+
+    @Property(bool, constant=True)
+    def performanceAvailable(self):
+        return isinstance(self.reports, GlitchTipClient)
+
+    @Property(int, notify=servicesChanged)
+    def loadMilliseconds(self):
+        return self._load_ms if self._load_ms is not None else -1
+
+    @Property(bool, notify=servicesChanged)
+    def reportBusy(self):
+        return "report" in self._tasks
 
     @Property(str, notify=servicesChanged)
     def updateStatus(self):
@@ -809,6 +825,8 @@ class AppState(QObject):
             await self._fetch_week(provider, week, automatic)
 
     async def _fetch_week(self, provider: TimetableProvider, week: date, automatic: bool) -> None:
+        measure = not automatic and not self.demoMode and self.performanceAvailable and self.reportConsent
+        started = time.monotonic() if measure else None
         try:
             lessons = await provider.timetable(week)
         except SessionExpired:
@@ -824,12 +842,19 @@ class AppState(QObject):
                 if self.demoMode:
                     self._show_demo_error()
                 else:
+                    if self.performanceAvailable:
+                        self._latest_error = "timetable_load_failed"
+                        self.servicesChanged.emit()
                     self._timetable_error = QT_TRANSLATE_NOOP("AppState", "Der Stundenplan konnte nicht geladen werden.")
                     self.timetableChanged.emit()
             return
         if self.provider is not provider:
             return
         if self._week == week:
+            if started is not None and self.reportConsent:
+                duration = round((time.monotonic() - started) * 1000)
+                self._load_ms = duration if duration <= 3_600_000 else None
+                self.servicesChanged.emit()
             self._lessons = sorted(lessons, key=lambda item: item.starts)
             self._timetable_error = ""
             self.timetableChanged.emit()
@@ -1120,6 +1145,8 @@ class AppState(QObject):
     def _set_provider(self, provider: TimetableProvider | None) -> None:
         if self.provider is not provider:
             self._reset_notice_watch()
+            self._load_ms = None
+            self.servicesChanged.emit()
         for key in ("week", "grades", "absences", "absence-summary", "schema-report"):
             if self._tasks.get(key) is not asyncio.current_task():
                 self._cancel(key)
@@ -1428,8 +1455,9 @@ class AppState(QObject):
     def setReportConsent(self, enabled):
         if self.reports is None:
             return
-        self.settings.setValue("services/diagnostics", enabled)
+        self.settings.setValue("services/glitchtip" if self.performanceAvailable else "services/diagnostics", enabled)
         if not enabled:
+            self._load_ms = None
             self._cancel("report")
             self._report_status = ""
         self.servicesChanged.emit()
@@ -1483,6 +1511,21 @@ class AppState(QObject):
         except Exception:
             self._latest_error = "update_download_failed"
             self._update_status = QT_TRANSLATE_NOOP("AppState", "Das Updatepaket konnte nicht gespeichert oder geprüft werden.")
+        self.servicesChanged.emit()
+
+    @Slot()
+    def sendTiming(self):
+        if self.performanceAvailable and self.reportConsent and self._load_ms is not None and not self.reportBusy:
+            self._start("report", self._send_timing(self._load_ms))
+
+    async def _send_timing(self, duration: int) -> None:
+        try:
+            await self.reports.send_timing(duration)
+            if self._load_ms == duration:
+                self._load_ms = None
+            self._report_status = QT_TRANSLATE_NOOP("AppState", "Ladezeit gesendet.")
+        except Exception:
+            self._report_status = QT_TRANSLATE_NOOP("AppState", "Ladezeit konnte nicht gesendet werden.")
         self.servicesChanged.emit()
 
     @Slot()
