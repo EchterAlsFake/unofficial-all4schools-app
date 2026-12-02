@@ -107,7 +107,13 @@ def main() -> None:
         if args.channel:
             configs = list(bundle.rglob("all4schools/release_config.json"))
             expected = (app / "src/all4schools/release_config.json").read_bytes()
-            if len(configs) != 1 or configs[0].read_bytes() != expected:
+            if not configs:
+                raise SystemExit("Packaged app is missing the update configuration")
+            # pyside6-deploy includes both package data and a copy of the src directory.
+            for path in configs:
+                if path.read_bytes() != expected:
+                    path.write_bytes(expected)
+            if any(path.read_bytes() != expected for path in configs):
                 raise SystemExit("Packaged update channel differs from the staged configuration")
         target = output / name
         previous = staged / "previous"

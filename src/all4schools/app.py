@@ -1480,7 +1480,9 @@ class AppState(QObject):
 
     async def _check_updates(self) -> None:
         try:
-            newest = self.settings.value("updates/newest", __version__, type=str)
+            channel = getattr(self.updates, "channel", None)
+            newest_key = f"updates/{channel}/newest" if channel else "updates/newest"
+            newest = self.settings.value(newest_key, __version__, type=str)
             if version_key(newest) < version_key(__version__):
                 newest = __version__
             release = await self.updates.check(__version__, newest)
@@ -1488,7 +1490,7 @@ class AppState(QObject):
                 return
             self._release = release
             if release:
-                self.settings.setValue("updates/newest", release.version)
+                self.settings.setValue(newest_key, release.version)
                 self._update_status = QT_TRANSLATE_NOOP("AppState", "Version %1 ist verfügbar.")
                 self._update_detail = release.version
             else:

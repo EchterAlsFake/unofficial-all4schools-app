@@ -1,4 +1,4 @@
-"""Publish the three verified desktop artifacts from an identified GitHub Actions run."""
+"""Publish the selected verified desktop artifacts from an identified GitHub Actions run."""
 
 import base64
 import hashlib
@@ -18,6 +18,9 @@ def gh(*args):
 
 def publish():
     repo = os.environ["GITHUB_REPOSITORY"]
+    destination = os.environ["DESTINATION"]
+    if destination not in {"github", "github-and-updates"}:
+        raise ValueError("Invalid publication destination")
     run = os.environ["SOURCE_RUN"]
     if not run.isdecimal():
         raise ValueError("Expected a workflow run ID")
@@ -53,7 +56,7 @@ def publish():
             assets[name] = digest
             assets[checksum.name] = hashlib.sha256(checksum.read_bytes()).hexdigest()
             packages[name] = digest
-        if os.environ["DESTINATION"] == "github-and-updates":
+        if destination == "github-and-updates":
             manifest = dict(app="planstunde", channel=channel, version=version, packages=packages,
                             commit=record["head_sha"], run_id=run)
             data = json.dumps(manifest, sort_keys=True, separators=(",", ":")).encode()
@@ -65,6 +68,14 @@ def publish():
             assets[marker.name] = hashlib.sha256(marker.read_bytes()).hexdigest()
         # gh release view cannot reliably resolve drafts created before a tag exists.
         releases = json.loads(gh("api", "--paginate", "--slurp", f"repos/{repo}/releases?per_page=100"))
+        if destination == "github-and-updates":
+            for page in releases:
+                for prior in page:
+                    prior_tag = re.fullmatch(r"v([0-9]+\.[0-9]+\.[0-9]+)(-beta)?", prior["tag_name"])
+                    if (prior_tag and not prior["draft"] and bool(prior_tag[2]) == (channel == "beta")
+                            and any(a["name"] == "desktop-feed.json" for a in prior["assets"])
+                            and tuple(map(int, prior_tag[1].split("."))) > tuple(map(int, version.split(".")))):
+                        raise ValueError(f"{channel} already has a newer published update")
         matches = [r for page in releases for r in page if r["tag_name"] == tag]
         if len(matches) > 1:
             raise ValueError("Ambiguous release tag")
