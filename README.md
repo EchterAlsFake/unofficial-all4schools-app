@@ -67,3 +67,12 @@ Diagnostics, update checks and API Lab submissions have separate controls. API L
 ## License
 
 Planstunde is an independent project. All4Schools is a product of C & C Media GmbH. Planstunde is licensed under the [GNU Affero General Public License, version 3 or later](LICENSE).
+
+
+## How the server handles data
+
+School sign-in and timetable requests go to the selected school's portal. The [portal client](src/all4schools/portal.py) and [account storage documentation](docs/integration.md) describe that path.
+
+The optional [diagnostics client](src/all4schools/diagnostics.py) submits a category, app version and platform. The [receiver and SQLite schema](server/diagnostics.py) show the accepted fields and the counter that an accepted report increments. The [contract](src/all4schools/report_contract.py) defines the permitted categories. The [container build](server/Containerfile) shows the process arguments, including the access-log setting.
+
+The separate [schema-report implementation](server/schema_reports.py) supports receipt-based deletion when an operator enables that endpoint. The deployed aggregate diagnostics service exposes only the counts endpoint. Donation processing is planned.

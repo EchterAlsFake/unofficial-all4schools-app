@@ -1,0 +1,9 @@
+FROM docker.io/library/python:3.15-slim@sha256:08a4c22c92b79ec821a7ad49768480039ee5b7accac3955228e75366e30abc8e
+WORKDIR /app
+RUN pip install --no-cache-dir uvicorn==0.41.0
+COPY --chown=1000:1000 server/ ./server/
+COPY --chown=1000:1000 src/all4schools/__init__.py src/all4schools/report_contract.py ./all4schools/
+RUN install -d -o 1000 -g 1000 /data
+ENV SCHULPLAN_DIAGNOSTICS_DB=/data/diagnostics.sqlite3
+USER 1000:1000
+ENTRYPOINT ["python", "-m", "uvicorn", "server.diagnostics:application", "--host", "0.0.0.0", "--port", "8000", "--no-access-log", "--no-proxy-headers", "--lifespan", "off"]

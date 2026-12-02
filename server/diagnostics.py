@@ -6,11 +6,9 @@ from pathlib import Path
 import sqlite3
 
 from all4schools import __version__
-from all4schools.diagnostics import ERROR_CODES, PLATFORMS
-from all4schools.releases import version_key
+from all4schools.report_contract import ERROR_CODES, PLATFORMS, version_key
 
 from .report_payload import read_json_submission
-from .schema_reports import receive_schema_report
 
 MAX_REPORT_BYTES = 256
 
@@ -41,7 +39,9 @@ async def application(scope, receive, send):
         status = 405
         if scope["method"] == "POST":
             status = await receive_report(scope, receive)
-    elif scope["path"] == "/schema-reports":
+    elif scope["path"] == "/schema-reports" and os.environ.get("SCHULPLAN_SCHEMA_REPORTS_DB"):
+        from .schema_reports import receive_schema_report
+
         status = await receive_schema_report(scope, receive)
     await send({"type": "http.response.start", "status": status,
                 "headers": [(b"cache-control", b"no-store")]})

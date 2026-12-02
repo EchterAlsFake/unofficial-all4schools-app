@@ -1,0 +1,7 @@
+**
+!server/
+!server/*.py
+!src/
+!src/all4schools/
+!src/all4schools/__init__.py
+!src/all4schools/report_contract.py

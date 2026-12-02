@@ -2,11 +2,8 @@
 
 import sys
 
+from .report_contract import ERROR_CODES, PLATFORMS
 from .transport import DirectTransport
-
-ERROR_CODES = frozenset({"demo_load_failed", "update_check_failed", "update_download_failed"})
-PLATFORMS = frozenset({"android", "ios", "linux", "macos", "windows"})
-
 
 def platform_name() -> str:
     from PySide6.QtCore import QSysInfo
