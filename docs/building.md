@@ -29,7 +29,7 @@ Add the following secrets to the repository's `signing` environment.
 | macOS | `MACOS_CERT_P12_BASE64`, `MACOS_CERT_PASSWORD`, `APPLE_ID`, `APPLE_APP_PASSWORD` and `APPLE_TEAM_ID` |
 | iOS | `IOS_CERT_P12_BASE64` (or `IOS_CERT_12_BASE64`), `IOS_CERT_PASSWORD`, `IOS_PROVISION_PROFILE_BASE64` and `APPLE_TEAM_ID` |
 
-The macOS certificate is a **Developer ID Application** identity. The iOS certificate is an **Apple Distribution** identity authorized by an Ad Hoc or App Store Connect profile for `me.echteralsfake.planstunde`. Ad Hoc profiles authorize installation on the devices listed in the profile. App Store Connect profiles are for submission to Apple. The provisioned iOS IPA stays in Actions. The chosen destination controls desktop publication.
+The macOS certificate is a **Developer ID Application** identity. The iOS certificate is an **Apple Distribution** identity authorized by an Ad Hoc or App Store Connect profile for `me.echteralsfake.planstunde`. Ad Hoc profiles authorize installation on the devices listed in the profile. App Store Connect profiles are for submission to Apple. The provisioned iOS IPA stays in Actions unless you select the App Store Connect upload option. The chosen destination controls desktop publication.
 
 **Verify release artifacts** downloads each published file and verifies its SHA-256 checksum. The build calls this workflow automatically. To verify an existing run without rebuilding, dispatch it with that run ID. Windows verifies Authenticode signatures inside the ZIP. macOS verifies the Developer ID signatures and the stapled notarization ticket. iOS checks the app and nested signatures, embedded profile, certificate and entitlements. Linux ships as a checksum-verified archive. Run `python3 packaging/release_artifact.py --verify <archive>` beside the downloaded checksum for an additional local check.
 
@@ -73,3 +73,9 @@ uv run --no-sync pyside6-lupdate -source-language de -target-language en -locati
   -ts src/all4schools/qml/i18n/qml_en.ts
 uv run --no-sync pyside6-lrelease src/all4schools/qml/i18n/qml_en.ts
 ```
+
+## Upload an iOS build to App Store Connect
+
+Create the iOS app record for `me.echteralsfake.planstunde` in App Store Connect. In the GitHub `signing` environment, set `ASC_KEY_ID`, `ASC_ISSUER_ID` and `ASC_PRIVATE_KEY` (the original PEM contents of the Apple team API key). The key needs upload access. Configure the distribution certificate and the App Store Connect provisioning profile described above.
+
+On `main`, open **Build and publish Planstunde**, enter the store version (for example `1.0.0`) and select **Build, verify and upload iOS to App Store Connect**. This option includes the signed iOS build. Choose **build-only** as the destination to leave the desktop packages in Actions. The upload uses the IPA from the same verified run. After Apple processes it, select the build in App Store Connect and submit it for review there.

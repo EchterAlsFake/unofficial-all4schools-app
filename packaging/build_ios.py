@@ -151,7 +151,8 @@ def main() -> None:
     plist = output / "Info.plist"
     info = plistlib.loads(plist.read_bytes())
     info.update(CFBundleDisplayName=APP_NAME, CFBundleIdentifier=args.bundle_id,
-                CFBundleShortVersionString=__version__, CFBundleVersion=__version__,
+                CFBundleShortVersionString=__version__,
+                CFBundleVersion=os.environ.get("PLANSTUNDE_IOS_BUILD_NUMBER", __version__),
                 CFBundleLocalizations=["de", "en"],
                 NSFaceIDUsageDescription="Entsperre deinen gespeicherten Schulzugang mit Face ID.")
     plist.write_bytes(plistlib.dumps(info))

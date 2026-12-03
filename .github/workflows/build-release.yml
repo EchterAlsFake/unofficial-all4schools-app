@@ -23,6 +23,10 @@ on:
         description: Build and verify a provisioned iOS IPA
         type: boolean
         default: false
+      upload_to_app_store_connect:
+        description: Build, verify and upload iOS to App Store Connect for manual review submission
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -132,7 +136,7 @@ jobs:
   ios:
     needs: identity
     name: iOS (ARM64)
-    if: inputs.include_ios
+    if: inputs.include_ios || inputs.upload_to_app_store_connect
     runs-on: macos-15
     environment: signing
     timeout-minutes: 60
@@ -143,6 +147,10 @@ jobs:
         with:
           persist-credentials: false
       - run: python3 packaging/release_identity.py "$RELEASE_VERSION" "$RELEASE_CHANNEL" --stamp
+      - name: Assign the App Store build number
+        if: inputs.upload_to_app_store_connect
+        run: |
+          echo "PLANSTUNDE_IOS_BUILD_NUMBER=$((1 + GITHUB_RUN_NUMBER / 100)).$((GITHUB_RUN_NUMBER % 100)).$GITHUB_RUN_ATTEMPT" >> "$GITHUB_ENV"
       - uses: ./.github/actions/build-ios
       - name: Sign the iOS app and package the provisioned IPA
         env:
@@ -173,7 +181,44 @@ jobs:
     with:
       run_id: ${{ format('{0}', github.run_id) }}
       expected_matrix: ${{ needs.identity.outputs.matrix }}
-      expect_ios: ${{ inputs.include_ios }}
+      expect_ios: ${{ inputs.include_ios || inputs.upload_to_app_store_connect }}
+
+  upload_ios:
+    name: Upload verified iOS build to App Store Connect
+    needs: verify
+    if: inputs.upload_to_app_store_connect && github.ref == 'refs/heads/main'
+    runs-on: macos-15
+    timeout-minutes: 30
+    environment: signing
+    permissions:
+      actions: read
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
+    steps:
+      - name: Download the verified IPA from this run
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" \
+            --name Planstunde-ios-arm64.ipa --dir "$RUNNER_TEMP/asc-upload"
+      - name: Deliver the build to Apple
+        shell: bash
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+          : "${ASC_KEY_ID:?Missing signing Key ID}" "${ASC_ISSUER_ID:?Missing signing Issuer ID}" "${ASC_PRIVATE_KEY:?Missing signing API key}"
+          umask 077
+          export API_PRIVATE_KEYS_DIR
+          API_PRIVATE_KEYS_DIR=$(mktemp -d "$RUNNER_TEMP/asc-key.XXXXXXXX")
+          key_file="$API_PRIVATE_KEYS_DIR/AuthKey_${ASC_KEY_ID}.p8"
+          trap 'rm -f "$key_file"; rmdir "$API_PRIVATE_KEYS_DIR"' EXIT
+          printf '%s\n' "$ASC_PRIVATE_KEY" > "$key_file"
+          unset ASC_PRIVATE_KEY
+          xcrun altool --upload-app --type ios --file "$RUNNER_TEMP/asc-upload/Planstunde-ios-arm64.ipa" \
+            --apiKey "$ASC_KEY_ID" --apiIssuer "$ASC_ISSUER_ID"
 
   publish:
     needs: verify
