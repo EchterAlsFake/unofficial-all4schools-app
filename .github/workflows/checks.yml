@@ -60,6 +60,11 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y ant autoconf automake ccache gettext libtool libltdl-dev libegl1 libopengl0 libgl1
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-36' 'build-tools;36.0.0' 'ndk;28.2.13676358'
+          # The pinned Buildozer resolves sdkmanager through the older tools/bin layout.
+          if [[ ! -x "$ANDROID_HOME/tools/bin/sdkmanager" ]]; then
+            sudo mkdir -p "$ANDROID_HOME/tools/bin"
+            sudo ln -s "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "$ANDROID_HOME/tools/bin/sdkmanager"
+          fi
       - run: uv sync --locked
       - name: Install Android host tools
         run: |

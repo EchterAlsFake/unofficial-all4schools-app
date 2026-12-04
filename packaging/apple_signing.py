@@ -235,7 +235,7 @@ def verify_ios_ipa(ipa):
         info = plistlib.loads((app / "Info.plist").read_bytes())
         if info["CFBundleIdentifier"] != BUNDLE_ID:
             raise SystemExit("Unexpected bundle identifier in the iOS archive")
-        run("lipo", "-verify_arch", "arm64", app / info["CFBundleExecutable"])
+        run("lipo", app / info["CFBundleExecutable"], "-verify_arch", "arm64")
         entitlements, certificates = ios_profile(app / "embedded.mobileprovision")
         run("codesign", "--verify", "--deep", "--strict", "-R", "=anchor apple generic", app)
         actual = run("codesign", "-d", "--entitlements", "-", "--xml", app, capture=True)
