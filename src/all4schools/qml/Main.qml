@@ -269,6 +269,7 @@ ApplicationWindow {
         spacing: 8
         Label {
             Layout.fillWidth: true
+            wrapMode: Text.Wrap
             text: group.title
             font.pixelSize: Math.round(16 * window.textScale)
             font.weight: Font.DemiBold
@@ -1499,6 +1500,7 @@ ApplicationWindow {
             }
 
             ColumnLayout {
+                id: pageColumn
                 width: Math.min(scroll.availableWidth - 2 * window.pageInset,
                                 window.twoColumnSettings && !window.showingSchemaLab ? 980 : 720)
                 x: (scroll.availableWidth - width) / 2
@@ -2034,6 +2036,8 @@ ApplicationWindow {
                     objectName: "absencesPage"
                     visible: window.showingAbsences
                     Layout.fillWidth: true
+                    Layout.minimumWidth: 0
+                    Layout.maximumWidth: pageColumn.width
                     Layout.topMargin: 8
                     spacing: 12
                     property string period: "semester"
@@ -2314,7 +2318,7 @@ ApplicationWindow {
                                             absenceRow.modelData.time, absenceRow.delay].filter(value => value).join(". ")
                                         GridLayout {
                                             Layout.fillWidth: true
-                                            columns: window.textScale >= 1.4 && width < 420 ? 1 : 2
+                                            columns: window.textScale >= 1.4 && pageColumn.width < 520 ? 1 : 2
                                             columnSpacing: 8
                                             rowSpacing: 4
                                             Label {
@@ -2329,6 +2333,8 @@ ApplicationWindow {
                                             }
                                             Body {
                                                 Accessible.ignored: true
+                                                Layout.fillWidth: true
+                                                wrapMode: Text.Wrap
                                                 text: absenceRow.status
                                                 color: [theme.changedInk, theme.successInk, theme.cancelledInk][absenceRow.modelData.status] || theme.muted
                                                 font.weight: Font.DemiBold
