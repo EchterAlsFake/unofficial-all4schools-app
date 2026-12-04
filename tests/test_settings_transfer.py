@@ -33,6 +33,7 @@ async def test_settings_transfer_restores_only_portable_preferences(tmp_path, ap
     sender.appearance.theme = "dark"
     sender.appearance.accent = "teal"
     sender.appearance.highContrast = True
+    sender.appearance.largeText = True
     sender.appearance.reduceMotion = True
     sender.appearance.set_subject_color(PORTAL, "Biologie", "green")
     sender.settings.setValue("school/portal", PORTAL)
@@ -103,3 +104,12 @@ def test_settings_import_rejects_non_document_urls_and_oversized_files(tmp_path)
     path.write_bytes(b" " * (257 * 1024))
     with pytest.raises(ValueError):
         read_settings_backup(QUrl.fromLocalFile(str(path)))
+
+
+def test_legacy_appearance_without_large_text(tmp_path, apps):
+    sender, _ = apps
+    backup = sender.appearance.settings_backup()
+    del backup["appearance"]["largeText"]
+    path = tmp_path / "legacy.json"
+    path.write_text(json.dumps(backup))
+    assert read_settings_backup(QUrl.fromLocalFile(str(path)))["appearance"]["largeText"] is False

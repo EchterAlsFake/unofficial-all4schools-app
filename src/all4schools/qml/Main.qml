@@ -16,7 +16,14 @@ ApplicationWindow {
     readonly property bool railLayout: width >= 760 && height >= 360
     readonly property bool twoColumnSettings: railLayout && width >= 1000
     readonly property int pageInset: railLayout ? 28 : 16
-    readonly property real textScale: Math.max(1, font.pixelSize > 0 ? font.pixelSize / 12 : font.pointSize / 9)
+    property font systemFont: Application.font
+    readonly property real systemTextScale: systemFont.pixelSize > 0
+        ? systemFont.pixelSize / 12 : systemFont.pointSize / (Qt.platform.os === "ios" ? 17 : 9)
+    readonly property real textScale: Math.max(appearance.largeText ? 2 : 1, systemTextScale)
+    font.pixelSize: Math.round(12 * textScale)
+    readonly property bool systemHighContrast: Application.styleHints.accessibility.contrastPreference === Qt.ContrastPreference.HighContrast
+    readonly property bool systemReduceMotion: Application.styleHints.accessibility.motionPreference === Qt.MotionPreference.ReducedMotion
+    readonly property bool reduceMotion: appearance.reduceMotion || systemReduceMotion
     readonly property bool compactNavigation: !railLayout
         && (width < 500 && textScale >= 1.4 || width < 410 && destinations.length > 3)
     readonly property string biometricTitle: backend.biometricMethod === "faceID" ? qsTr("Face ID")
@@ -43,7 +50,7 @@ ApplicationWindow {
         id: theme
         dark: window.appearance.theme === "dark"
               || (window.appearance.theme === "system" && Application.styleHints.colorScheme === Qt.Dark)
-        highContrast: window.appearance.highContrast
+        highContrast: window.appearance.highContrast || window.systemHighContrast
         accentChoice: window.appearance.accent
     }
 
@@ -148,6 +155,7 @@ ApplicationWindow {
         placeholderTextColor: theme.muted
         font.pixelSize: Math.round(16 * window.textScale)
         selectByMouse: true
+        Accessible.passwordEdit: echoMode === TextInput.Password
         background: Rectangle {
             radius: 10
             color: theme.paper
@@ -229,7 +237,6 @@ ApplicationWindow {
                 font: destination.font
                 horizontalAlignment: window.railLayout ? Text.AlignLeft : Text.AlignHCenter
                 wrapMode: Text.Wrap
-                maximumLineCount: 2
                 Accessible.ignored: true
             }
         }
@@ -348,7 +355,7 @@ ApplicationWindow {
         clip: true
         contentWidth: availableWidth
         ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
-        ScrollBar.vertical.policy: window.appearance.reduceMotion ? ScrollBar.AlwaysOn : ScrollBar.AsNeeded
+        ScrollBar.vertical.policy: window.reduceMotion ? ScrollBar.AlwaysOn : ScrollBar.AsNeeded
         ScrollBar.vertical.visible: contentHeight > availableHeight + 1
 
         function scrollToTop() {
@@ -368,13 +375,13 @@ ApplicationWindow {
             target: viewport.contentItem
             property: "boundsBehavior"
             value: Flickable.StopAtBounds
-            when: window.appearance.reduceMotion
+            when: window.reduceMotion
         }
         Binding {
             target: viewport.contentItem
             property: "flickDeceleration"
             value: 100000
-            when: window.appearance.reduceMotion
+            when: window.reduceMotion
         }
     }
 
@@ -438,7 +445,7 @@ ApplicationWindow {
         outline: window.backend.display.outline
         accentColor: theme.ink
         highContrast: theme.highContrast
-        reducedMotion: window.appearance.reduceMotion
+        reducedMotion: window.reduceMotion
         animationAllowed: canRender && window.visibility !== Window.Minimized && window.visibility !== Window.Hidden
         onShowingChanged: {
             if (showing)
@@ -473,6 +480,7 @@ ApplicationWindow {
         parent: Overlay.overlay
         anchors.centerIn: parent
         width: Math.min(parent.width - 32, 420)
+        height: Math.min(parent.height - 24, 264 * window.textScale)
         modal: true
         closePolicy: Popup.CloseOnEscape
         padding: 16
@@ -489,9 +497,11 @@ ApplicationWindow {
             padding: 16
             bottomPadding: 0
         }
-        contentItem: ColumnLayout {
+        contentItem: AppScroll {
+            implicitHeight: settingsImportDialogMessage.implicitHeight
             Body {
-                Layout.fillWidth: true
+                id: settingsImportDialogMessage
+                width: settingsImportDialog.availableWidth - 16
                 text: qsTr("Diese Datei ersetzt Sprache, Darstellung, Barrierefreiheit und Fachfarben auf diesem Gerät.")
             }
         }
@@ -499,10 +509,11 @@ ApplicationWindow {
             implicitHeight: settingsImportActions.implicitHeight + 16
             RowLayout {
                 id: settingsImportActions
-                anchors.fill: parent
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.top: parent.top
                 anchors.leftMargin: 16
                 anchors.rightMargin: 16
-                anchors.bottomMargin: 16
                 spacing: 8
                 AppButton {
                     id: cancelSettingsImport
@@ -739,6 +750,7 @@ ApplicationWindow {
         parent: Overlay.overlay
         anchors.centerIn: parent
         width: Math.min(parent.width - 32, 420)
+        height: Math.min(parent.height - 24, 264 * window.textScale)
         modal: true
         padding: 16
         title: window.backend.savedSchoolName
@@ -758,9 +770,11 @@ ApplicationWindow {
             padding: 16
             bottomPadding: 0
         }
-        contentItem: ColumnLayout {
+        contentItem: AppScroll {
+            implicitHeight: forgetDialogMessage.implicitHeight
             Body {
-                Layout.fillWidth: true
+                id: forgetDialogMessage
+                width: forgetDialog.availableWidth - 16
                 text: qsTr("Beim nächsten Anmelden brauchst du wieder deinen Benutzernamen und dein Schulpasswort.")
             }
         }
@@ -768,10 +782,11 @@ ApplicationWindow {
             implicitHeight: dialogActions.implicitHeight + 16
             RowLayout {
                 id: dialogActions
-                anchors.fill: parent
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.top: parent.top
                 anchors.leftMargin: 16
                 anchors.rightMargin: 16
-                anchors.bottomMargin: 16
                 AppButton {
                     Layout.fillWidth: true
                     quiet: true
@@ -932,8 +947,10 @@ ApplicationWindow {
                 color: theme.divider
             }
         }
-        contentItem: RowLayout {
-            spacing: 10
+        contentItem: GridLayout {
+            columns: window.textScale >= 1.6 && window.width < 550 ? 1 : 2
+            columnSpacing: 10
+            rowSpacing: 0
             Label {
                 Layout.leftMargin: 16
                 Layout.fillWidth: true
@@ -942,6 +959,7 @@ ApplicationWindow {
                       : window.showingSchemaLab ? qsTr("API-Labor")
                       : window.showingAbsences ? qsTr("Fehlzeiten")
                       : window.showingTimetable ? qsTr("Stundenplan") : qsTr("Planstunde")
+                wrapMode: Text.Wrap
                 color: theme.ink
                 font.pixelSize: Math.round(20 * window.textScale)
                 font.weight: Font.DemiBold
@@ -957,6 +975,7 @@ ApplicationWindow {
                 Accessible.description: qsTr("Fiktive Daten")
             }
             AppButton {
+                Layout.alignment: Qt.AlignRight
                 Layout.rightMargin: 10
                 visible: !window.backend.demoMode && (window.showingTimetable
                     || window.showingAbsences && absencePage.period !== "range")
@@ -1007,15 +1026,19 @@ ApplicationWindow {
             height: parent.height
             color: theme.divider
         }
-        ColumnLayout {
-            anchors.top: parent.top
-            anchors.left: parent.left
-            anchors.right: parent.right
-            anchors.margins: 12
-            spacing: 6
-            Repeater {
-                model: rail.visible ? window.destinations : []
-                delegate: DestinationButton {}
+        AppScroll {
+            id: railScroll
+            anchors.fill: parent
+            anchors.margins: 8
+            ColumnLayout {
+                width: railScroll.widthBesideScrollBar
+                spacing: 6
+                Repeater {
+                    model: rail.visible ? window.destinations : []
+                    delegate: DestinationButton {
+                        onActiveFocusChanged: if (activeFocus) railScroll.reveal(this)
+                    }
+                }
             }
         }
     }
@@ -1095,7 +1118,7 @@ ApplicationWindow {
                     contentHeight: weekDays.height
                     flickableDirection: window.railLayout ? Flickable.VerticalFlick : Flickable.HorizontalFlick
                     boundsBehavior: Flickable.StopAtBounds
-                    flickDeceleration: window.appearance.reduceMotion ? 100000 : 1500
+                    flickDeceleration: window.reduceMotion ? 100000 : 1500
                     clip: true
                     ScrollBar.horizontal: ScrollBar {
                         policy: !window.railLayout && weekList.contentWidth > weekList.width
@@ -1202,31 +1225,6 @@ ApplicationWindow {
                 Layout.fillHeight: true
                 spacing: 12
 
-                ColumnLayout {
-                    Layout.fillWidth: true
-                    spacing: 4
-                    Heading {
-                        Layout.fillWidth: true
-                        text: agenda.selectedDay ? agenda.selectedDay.title : ""
-                    }
-                    Flow {
-                        Layout.fillWidth: true
-                        visible: agenda.cancelledCount > 0 || agenda.changedCount > 0
-                        spacing: 12
-                        Body {
-                            visible: agenda.cancelledCount > 0
-                            text: qsTr("%1 abgesagt").arg(agenda.cancelledCount)
-                            color: theme.cancelledInk
-                            font.weight: Font.DemiBold
-                        }
-                        Body {
-                            visible: agenda.changedCount > 0
-                            text: qsTr("%1 geändert").arg(agenda.changedCount)
-                            color: theme.changedInk
-                            font.weight: Font.DemiBold
-                        }
-                    }
-                }
                 AppScroll {
                     id: lessonScroll
                     objectName: "timetableScroll"
@@ -1236,6 +1234,32 @@ ApplicationWindow {
                     ColumnLayout {
                         width: lessonScroll.availableWidth
                         spacing: 8
+
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            spacing: 4
+                            Heading {
+                                Layout.fillWidth: true
+                                text: agenda.selectedDay ? agenda.selectedDay.title : ""
+                            }
+                            Flow {
+                                Layout.fillWidth: true
+                                visible: agenda.cancelledCount > 0 || agenda.changedCount > 0
+                                spacing: 12
+                                Body {
+                                    visible: agenda.cancelledCount > 0
+                                    text: qsTr("%1 abgesagt").arg(agenda.cancelledCount)
+                                    color: theme.cancelledInk
+                                    font.weight: Font.DemiBold
+                                }
+                                Body {
+                                    visible: agenda.changedCount > 0
+                                    text: qsTr("%1 geändert").arg(agenda.changedCount)
+                                    color: theme.changedInk
+                                    font.weight: Font.DemiBold
+                                }
+                            }
+                        }
 
                         DemoError {}
                         Body {
@@ -1335,10 +1359,11 @@ ApplicationWindow {
                                         Layout.fillWidth: true
                                         implicitHeight: lessonRow.implicitHeight + 22
                                         Accessible.role: Accessible.Grouping
-                                        Accessible.name: status ? qsTr("%1, %2").arg(status).arg(modelData.subject)
-                                                          : modelData.subject
-                                        Accessible.description: [qsTr("%1 bis %2").arg(modelData.starts).arg(modelData.ends),
-                                                                 location, modelData.note].filter(value => value).join(". ")
+                                        Accessible.name: [
+                                            status ? qsTr("%1, %2").arg(status).arg(modelData.subject) : modelData.subject,
+                                            qsTr("%1 bis %2").arg(modelData.starts).arg(modelData.ends),
+                                            location, modelData.note
+                                        ].filter(value => value).join(". ")
 
                                         Rectangle {
                                             visible: lesson.index > 0
@@ -1375,12 +1400,17 @@ ApplicationWindow {
                                                 Layout.alignment: Qt.AlignTop
                                                 spacing: 2
                                                 Label {
+                                                    Accessible.ignored: true
                                                     text: lesson.modelData.starts
                                                     color: theme.ink
                                                     font.pixelSize: Math.round(15 * window.textScale)
                                                     font.weight: Font.DemiBold
                                                 }
-                                                Body { text: lesson.modelData.ends; font.pixelSize: Math.round(13 * window.textScale) }
+                                                Body {
+                                                    Accessible.ignored: true
+                                                    text: lesson.modelData.ends
+                                                    font.pixelSize: Math.round(13 * window.textScale)
+                                                }
                                             }
 
                                             Rectangle {
@@ -1402,6 +1432,7 @@ ApplicationWindow {
                                                     columnSpacing: 6
                                                     rowSpacing: 4
                                                     Label {
+                                                        Accessible.ignored: true
                                                         Layout.fillWidth: true
                                                         text: lesson.modelData.subject
                                                         textFormat: Text.PlainText
@@ -1411,6 +1442,7 @@ ApplicationWindow {
                                                         wrapMode: Text.Wrap
                                                     }
                                                     Label {
+                                                        Accessible.ignored: true
                                                         Layout.alignment: Qt.AlignTop
                                                         visible: lesson.status.length > 0
                                                         text: lesson.status
@@ -1432,11 +1464,13 @@ ApplicationWindow {
                                                 }
 
                                                 Body {
+                                                    Accessible.ignored: true
                                                     Layout.fillWidth: true
                                                     visible: text.length > 0
                                                     text: lesson.location
                                                 }
                                                 Body {
+                                                    Accessible.ignored: true
                                                     Layout.fillWidth: true
                                                     visible: text.length > 0
                                                     text: lesson.modelData.note
@@ -1884,7 +1918,10 @@ ApplicationWindow {
                         Body {
                             Layout.fillWidth: true
                             visible: text.length > 0
+                            id: loginFailure
                             text: window.backend.loginError
+                            onTextChanged: if (loginFailure.visible && loginFailure.text)
+                                Accessible.announce(loginFailure.text, Accessible.Polite)
                             color: theme.cancelledInk
                         }
                         Body {
@@ -2273,8 +2310,7 @@ ApplicationWindow {
                                         Layout.margins: 12
                                         spacing: 4
                                         Accessible.role: Accessible.Grouping
-                                        Accessible.name: absenceRow.modelData.subject
-                                        Accessible.description: [absenceRow.status, absenceRow.modelData.day,
+                                        Accessible.name: [absenceRow.modelData.subject, absenceRow.status, absenceRow.modelData.day,
                                             absenceRow.modelData.time, absenceRow.delay].filter(value => value).join(". ")
                                         GridLayout {
                                             Layout.fillWidth: true
@@ -2282,6 +2318,7 @@ ApplicationWindow {
                                             columnSpacing: 8
                                             rowSpacing: 4
                                             Label {
+                                                Accessible.ignored: true
                                                 Layout.fillWidth: true
                                                 text: absenceRow.modelData.subject
                                                 textFormat: Text.PlainText
@@ -2291,16 +2328,19 @@ ApplicationWindow {
                                                 font.weight: Font.DemiBold
                                             }
                                             Body {
+                                                Accessible.ignored: true
                                                 text: absenceRow.status
                                                 color: [theme.changedInk, theme.successInk, theme.cancelledInk][absenceRow.modelData.status] || theme.muted
                                                 font.weight: Font.DemiBold
                                             }
                                         }
                                         Body {
+                                            Accessible.ignored: true
                                             Layout.fillWidth: true
                                             text: absenceRow.modelData.day + " · " + absenceRow.modelData.time
                                         }
                                         Body {
+                                            Accessible.ignored: true
                                             Layout.fillWidth: true
                                             visible: absenceRow.delay.length > 0
                                             text: absenceRow.delay
@@ -2855,10 +2895,19 @@ ApplicationWindow {
                         SettingsGroup {
                             title: qsTr("Barrierefreiheit")
                             PreferenceSwitch {
+                                objectName: "largeTextSwitch"
+                                Layout.fillWidth: true
+                                text: qsTr("Großer Text (200 %)")
+                                checked: window.appearance.largeText
+                                onToggled: window.appearance.largeText = checked
+                            }
+                            SettingDivider {}
+                            PreferenceSwitch {
                                 objectName: "highContrastSwitch"
                                 Layout.fillWidth: true
                                 text: qsTr("Hoher Kontrast")
-                                checked: window.appearance.highContrast
+                                enabled: !window.systemHighContrast
+                                checked: theme.highContrast
                                 onToggled: window.appearance.highContrast = checked
                             }
                             SettingDivider {}
@@ -2866,7 +2915,8 @@ ApplicationWindow {
                                 objectName: "reduceMotionSwitch"
                                 Layout.fillWidth: true
                                 text: qsTr("Bewegung reduzieren")
-                                checked: window.appearance.reduceMotion
+                                enabled: !window.systemReduceMotion
+                                checked: window.reduceMotion
                                 onToggled: window.appearance.reduceMotion = checked
                             }
                         }
@@ -3163,6 +3213,8 @@ ApplicationWindow {
                             SettingAction {
                                 id: diagnosticExamples
                                 property bool expanded: false
+                                Accessible.expandable: true
+                                Accessible.expanded: expanded
                                 visible: window.backend.performanceAvailable
                                 text: expanded ? qsTr("Beispiele ausblenden") : qsTr("Was wird gesendet?")
                                 onClicked: expanded = !expanded

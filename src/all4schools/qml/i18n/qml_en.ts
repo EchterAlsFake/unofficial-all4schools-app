@@ -1150,6 +1150,10 @@
         <translation>Accessibility</translation>
     </message>
     <message>
+        <source>Großer Text (200 %)</source>
+        <translation>Large text (200%)</translation>
+    </message>
+    <message>
         <source>Hoher Kontrast</source>
         <translation>High contrast</translation>
     </message>

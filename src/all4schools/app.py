@@ -1631,6 +1631,12 @@ async def run_gui(app: QGuiApplication, state: AppState) -> int:
     restore_android_window = False
     startup_unlock_pending = state.biometricsEnabled and not state.hasProvider
 
+    def refresh_system_font():
+        window.setProperty("systemFont", app.font())
+
+    app.fontChanged.connect(refresh_system_font)
+    app.fontDatabaseChanged.connect(refresh_system_font)
+
     def background_changed():
         if not state.backgroundMonitoring and not window.isVisible():
             closed.set()
@@ -1670,6 +1676,7 @@ async def run_gui(app: QGuiApplication, state: AppState) -> int:
                 window.destroy()
             state.suspend()
         elif application_state == Qt.ApplicationState.ApplicationActive:
+            refresh_system_font()
             state.resume()
             if restore_android_window:
                 restore_android_window = False
@@ -1687,6 +1694,8 @@ async def run_gui(app: QGuiApplication, state: AppState) -> int:
     finally:
         if desktop_monitor:
             state.notificationsChanged.disconnect(background_changed)
+        app.fontChanged.disconnect(refresh_system_font)
+        app.fontDatabaseChanged.disconnect(refresh_system_font)
         app.applicationStateChanged.disconnect(application_state_changed)
         state.appearance.languageChanged.disconnect(language_changed)
         app.lastWindowClosed.disconnect(closed.set)

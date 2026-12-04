@@ -99,11 +99,11 @@ def test_accessibility_settings_and_language_switch_in_qml(tmp_path):
     assert observed["background"] == "#000000"
     assert observed["weekday"] == "Mon"
     assert observed["login_error"] == "Sign-in was interrupted."
-    assert observed["changedLesson"] == ("Changed, English", "11:35 to 12:20. B 105. Room changed")
-    assert observed["cancelledLesson"] == ("Cancelled, Physics", "13:00 to 13:45. C 101")
+    assert observed["changedLesson"] == ("Changed, English. 11:35 to 12:20. B 105. Room changed", "")
+    assert observed["cancelledLesson"] == ("Cancelled, Physics. 13:00 to 13:45. C 101", "")
     assert observed["edge"] == (True, True, 0.35)
     assert observed["network_label_removed"]
-    assert observed["german_cancelled"] == "Ausfall, Physik"
+    assert observed["german_cancelled"] == "Ausfall, Physik. 13:00 bis 13:45. C 101"
     assert observed["german_login_error"] == "Die Anmeldung wurde unterbrochen."
     assert observed["german_weekday"] == "Mo."
     restored = AppState(DemoProvider(), QSettings(settings_path, QSettings.Format.IniFormat))
@@ -375,7 +375,7 @@ def test_subject_colors_are_editable_across_days_and_languages(tmp_path):
             QTest.keyClick(window, Qt.Key.Key_Escape)
             window.setProperty("page", 0)
             card = find_item(window.contentItem(), "cancelledLesson")
-            assert QAccessible.queryAccessibleInterface(card).text(QAccessible.Text.Name) == "Cancelled, Physics"
+            assert QAccessible.queryAccessibleInterface(card).text(QAccessible.Text.Name) == "Cancelled, Physics. 13:00 to 13:45. C 101"
             marker = find_item(card, "lessonSubjectColor")
             assert marker.property("color").alpha() == 255
             state.chooseDay(1)
@@ -647,3 +647,46 @@ async def test_network_activity_tracks_parallel_requests_and_cancellation(tmp_pa
     await second
     assert transitions == [True, False]
     await state.close()
+
+
+@pytest.mark.parametrize("width,height", [(320, 568), (393, 852), (852, 393)])
+def test_large_text_navigation_and_reading_order(tmp_path, width, height):
+    app = QGuiApplication.instance() or QGuiApplication([])
+    app.setQuitOnLastWindowClosed(False)
+    settings = QSettings(str(tmp_path / "appearance.ini"), QSettings.Format.IniFormat)
+    state = AppState(DemoProvider(), settings)
+
+    async def exercise():
+        gui = asyncio.create_task(run_gui(app, state))
+        await asyncio.sleep(.15)
+        window, = app.topLevelWindows()
+        window.resize(width, height)
+        window.setProperty("page", 2)
+        try:
+            switch = window.findChild(QObject, "largeTextSwitch")
+            switch.forceActiveFocus()
+            QTest.keyClick(window, Qt.Key.Key_Space)
+            assert window.property("textScale") >= 2
+            assert settings.value("appearance/largeText", type=bool)
+            for theme in ("light", "dark"):
+                state.appearance.theme = theme
+                window.setProperty("page", 0)
+                state.chooseDay(0)
+                await asyncio.sleep(.08)
+                scroll = window.findChild(QObject, "timetableScroll")
+                assert scroll.height() >= 48
+                card = find_item(window.contentItem(), "changedLesson")
+                interface = QAccessible.queryAccessibleInterface(card)
+                assert "11:35 bis 12:20. B 105. Raum geändert" in interface.text(QAccessible.Text.Name)
+                assert interface.childCount() == 0
+                assert not window.grabWindow().isNull()
+                window.setProperty("page", 3)
+                await asyncio.sleep(.08)
+                row = find_item(window.contentItem(), "absenceRow")
+                assert row and row.isVisible()
+                assert row.width() <= window.width()
+        finally:
+            window.close()
+            assert await gui == 0
+
+    asyncio.run(exercise(), loop_factory=lambda: QAsyncioEventLoop(app))

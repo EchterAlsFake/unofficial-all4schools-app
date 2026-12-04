@@ -18,7 +18,7 @@ _BACKUP_FORMAT = "schulplan-settings"
 _BACKUP_VERSION = 1
 _BACKUP_LIMIT = 256 * 1024
 _APPEARANCE_FIELDS = {
-    "language": LANGUAGES, "theme": THEMES, "accent": ACCENTS, "highContrast": (), "reduceMotion": (),
+    "language": LANGUAGES, "theme": THEMES, "accent": ACCENTS, "highContrast": (), "reduceMotion": (), "largeText": (),
 }
 
 
@@ -58,6 +58,9 @@ def read_settings_backup(url: QUrl) -> dict:
     if version != _BACKUP_VERSION:
         raise UnsupportedSettingsVersion
     appearance = backup.get("appearance")
+    # Version 1 backups predate the optional large-text preference.
+    if isinstance(appearance, dict):
+        appearance.setdefault("largeText", False)
     colors = backup.get("subjectColors")
     if (backup.keys() != {"format", "version", "appearance", "subjectColors"}
             or not isinstance(appearance, dict) or appearance.keys() != _APPEARANCE_FIELDS.keys()
@@ -153,6 +156,16 @@ class Appearance(QObject):
         else:
             self._settings.remove(key)
         return True
+
+    @Property(bool, notify=appearanceChanged)
+    def largeText(self) -> bool:
+        return self._settings.value("appearance/largeText", False, type=bool)
+
+    @largeText.setter
+    def largeText(self, value: bool) -> None:
+        if value != self.largeText:
+            self._settings.setValue("appearance/largeText", value)
+            self.appearanceChanged.emit()
 
     @Property(bool, notify=appearanceChanged)
     def highContrast(self) -> bool:
