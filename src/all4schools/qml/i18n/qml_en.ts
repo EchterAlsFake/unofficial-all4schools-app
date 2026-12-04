@@ -567,7 +567,7 @@
     </message>
     <message>
         <source>Experimentell · Für Fortgeschrittene</source>
-        <translation>Experimental · For advanced users</translation>
+        <translation type="vanished">Experimental · For advanced users</translation>
     </message>
     <message>
         <source>Sprache</source>
@@ -890,6 +890,38 @@
         <translation>Show full school year</translation>
     </message>
     <message>
+        <source>Welche Funktion fehlt dir?</source>
+        <translation>Which feature are you missing?</translation>
+    </message>
+    <message>
+        <source>All4Schools kann mehr als Stundenplan, Vertretungen und Fehlzeiten. Manche Schulen zeigen zum Beispiel auch Endnoten an. Mein eigenes Schulkonto hat darauf keinen Zugriff. Deshalb kann ich die Notenansicht für Planstunde noch nicht entwickeln und testen.</source>
+        <translation>All4Schools offers more than timetables, substitutions and absences. Some schools also show final grades. My school account has no access to those grades, so I can’t develop and test that view in Planstunde yet.</translation>
+    </message>
+    <message>
+        <source>Siehst du eine dieser Funktionen in deinem Schulportal? Wähle sie unten aus und erstelle einen Bericht. Er zeigt mir, wie die Antwort aufgebaut ist. Du kannst ihn prüfen, kopieren und mir per E-Mail schicken.</source>
+        <translation>Does your school portal offer one of these features? Select it below and create a report. It shows me how the response is structured. You can review it, copy it and email it to me.</translation>
+    </message>
+    <message>
+        <source>Funktion auswählen</source>
+        <translation>Select a feature</translation>
+    </message>
+    <message>
+        <source>Erst wenn du den Test startest, fragt Planstunde die Funktion mit deiner bestehenden Anmeldung ab. Der Bericht enthält bekannte Feldnamen und Datentypen. Die Werte aus dem Portal bleiben auf deinem Gerät.</source>
+        <translation>Planstunde uses your current school sign-in to request the feature when you start the test. The report contains known field names and data types. The values from your portal stay on your device.</translation>
+    </message>
+    <message>
+        <source>Test wiederholen</source>
+        <translation>Run test again</translation>
+    </message>
+    <message>
+        <source>Test starten</source>
+        <translation>Start test</translation>
+    </message>
+    <message>
+        <source>Gib den Code ein, den du mit „Löschcode kopieren“ gesichert hast.</source>
+        <translation>Enter the code you saved with “Copy deletion code”.</translation>
+    </message>
+    <message>
         <source>Prüfe das Datumsformat und die Reihenfolge der Daten.</source>
         <translation>Check the date format and make sure the start date comes first.</translation>
     </message>
@@ -991,15 +1023,15 @@
     </message>
     <message>
         <source>Warum gibt es das Labor?</source>
-        <translation>Why is there a Lab?</translation>
+        <translation type="vanished">Why is there a Lab?</translation>
     </message>
     <message>
         <source>Schulen schalten in All4Schools unterschiedliche Funktionen frei. Das Schulkonto, mit dem Planstunde entwickelt wird, bietet zum Beispiel keine Notenansicht. Deshalb können wir diese Ansicht dort nicht ausprobieren.</source>
-        <translation>Schools enable different features in All4Schools. The school account we use to develop Planstunde has no grades view, so we cannot test that view with our account.</translation>
+        <translation type="vanished">Schools enable different features in All4Schools. The school account we use to develop Planstunde has no grades view, so we cannot test that view with our account.</translation>
     </message>
     <message>
         <source>Wenn dein Konto neben Stundenplan, Vertretungen und Fehlzeiten auch Noten oder andere hier aufgeführte Funktionen bietet, kannst du bei der Entwicklung helfen. Ein Bericht zeigt uns, welche Datenformate dein Portal verwendet.</source>
-        <translation>If your account offers grades or another feature listed here in addition to timetables, substitutions and absences, you can help us develop it. A report shows us what format your portal uses.</translation>
+        <translation type="vanished">If your account offers grades or another feature listed here in addition to timetables, substitutions and absences, you can help us develop it. A report shows us what format your portal uses.</translation>
     </message>
     <message>
         <source>Ein Bericht kann private Details verraten.</source>
@@ -1011,31 +1043,31 @@
     </message>
     <message>
         <source>Was passiert beim Test?</source>
-        <translation>What happens during a test?</translation>
+        <translation type="vanished">What happens during a test?</translation>
     </message>
     <message>
         <source>1. Du wählst eine Funktion. Planstunde zeigt die geplanten API-Anfragen und liest die Daten erst, wenn du den Test startest. Dafür nutzt es deine bestehende Anmeldung beim Schulportal.</source>
-        <translation>1. Choose a feature. Planstunde shows the planned API requests. When you start the test, it reads the data using your existing school portal sign-in.</translation>
+        <translation type="vanished">1. Choose a feature. Planstunde shows the planned API requests. When you start the test, it reads the data using your existing school portal sign-in.</translation>
     </message>
     <message>
         <source>2. Auf deinem Gerät ersetzt Planstunde die Inhalte bekannter Felder durch Typen wie Text, Zahl oder Ja/Nein. So können wir ein passendes Datenmodell bauen und mit erfundenen Beispielen testen.</source>
-        <translation>2. On your device, Planstunde replaces the contents of known fields with types such as text, number or yes/no. This helps us build a data model and test it with made-up examples.</translation>
+        <translation type="vanished">2. On your device, Planstunde replaces the contents of known fields with types such as text, number or yes/no. This helps us build a data model and test it with made-up examples.</translation>
     </message>
     <message>
         <source>3. Du prüfst die Vorschau und entscheidest selbst, ob du den Bericht sendest.</source>
-        <translation>3. Review the preview and decide whether to send the report.</translation>
+        <translation type="vanished">3. Review the preview and decide whether to send the report.</translation>
     </message>
     <message>
         <source>3. Du kannst die Vorschau prüfen. In diesem Build bleibt der Bericht auf deinem Gerät.</source>
-        <translation>3. Review the preview. In this build, the report stays on your device.</translation>
+        <translation type="vanished">3. Review the preview. In this build, the report stays on your device.</translation>
     </message>
     <message>
         <source>Funktion zum Testen auswählen</source>
-        <translation>Choose a feature to test</translation>
+        <translation type="vanished">Choose a feature to test</translation>
     </message>
     <message>
         <source>Zum Ausprobieren kannst du deinen aktuellen Wochenplan oder deine Fehlzeiten abrufen.</source>
-        <translation>Try it with your current weekly timetable or absence overview.</translation>
+        <translation type="vanished">Try it with your current weekly timetable or absence overview.</translation>
     </message>
     <message>
         <source>Stunden- und Vertretungsplan</source>
@@ -1063,15 +1095,31 @@
     </message>
     <message>
         <source>Neue Vorschau erstellen</source>
-        <translation>Create another preview</translation>
+        <translation type="vanished">Create another preview</translation>
     </message>
     <message>
         <source>Vorschau erstellen</source>
-        <translation>Create preview</translation>
+        <translation type="vanished">Create preview</translation>
     </message>
     <message>
         <source>Berichtsvorschau</source>
         <translation>Report preview</translation>
+    </message>
+    <message>
+        <source>Prüfe den Bericht unten. Wenn du ihn teilen möchtest, kopiere ihn und füge ihn in eine E-Mail an %1 ein.</source>
+        <translation>Review the report below. To share it, copy it and paste it into an email to %1.</translation>
+    </message>
+    <message>
+        <source>Bericht kopieren</source>
+        <translation>Copy report</translation>
+    </message>
+    <message>
+        <source>Bericht in die Zwischenablage kopiert.</source>
+        <translation>Report copied to clipboard.</translation>
+    </message>
+    <message>
+        <source>E-Mail schreiben</source>
+        <translation>Write email</translation>
     </message>
     <message>
         <source>Empfänger %1. Beim Senden erhält der Betreiber diesen Bericht und kann deine IP-Adresse sehen.</source>
@@ -1079,7 +1127,7 @@
     </message>
     <message>
         <source>In diesem Build ist kein Empfänger eingerichtet. Die Vorschau bleibt lokal.</source>
-        <translation>This build has no upload destination. The preview stays on this device.</translation>
+        <translation type="vanished">This build has no upload destination. The preview stays on this device.</translation>
     </message>
     <message>
         <source>Ich habe den Bericht geprüft und möchte ihn senden.</source>
@@ -1103,7 +1151,7 @@
     </message>
     <message>
         <source>Gib den Löschcode aus deiner Berichtsvorschau ein.</source>
-        <translation>Enter the deletion code from your report preview.</translation>
+        <translation type="vanished">Enter the deletion code from your report preview.</translation>
     </message>
     <message>
         <source>Löschcode</source>

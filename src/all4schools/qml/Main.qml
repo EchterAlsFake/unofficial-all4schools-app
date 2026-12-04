@@ -2386,7 +2386,12 @@ ApplicationWindow {
                     readonly property string recipient: window.backend.schemaReportDestination
                     readonly property int finishedRequests: report.requests.filter(
                         request => request.status !== "waiting" && request.status !== "running").length
-                    onPreviewChanged: reviewed.checked = false
+                    readonly property string developerEmail: "support@echteralsfake.me"
+                    property bool copied: false
+                    onPreviewChanged: {
+                        reviewed.checked = false
+                        copied = false
+                    }
 
                     function requestStatus(request: var): string {
                         switch (request.status) {
@@ -2399,75 +2404,25 @@ ApplicationWindow {
                         }
                     }
 
-                    Body {
-                        Layout.fillWidth: true
-                        text: qsTr("Experimentell · Für Fortgeschrittene")
-                    }
                     SettingsGroup {
-                        title: qsTr("Warum gibt es das Labor?")
+                        title: qsTr("Welche Funktion fehlt dir?")
                         Body {
                             Layout.fillWidth: true
                             Layout.margins: 4
-                            text: qsTr("Schulen schalten in All4Schools unterschiedliche Funktionen frei. Das Schulkonto, mit dem Planstunde entwickelt wird, bietet zum Beispiel keine Notenansicht. Deshalb können wir diese Ansicht dort nicht ausprobieren.")
+                            text: qsTr("All4Schools kann mehr als Stundenplan, Vertretungen und Fehlzeiten. Manche Schulen zeigen zum Beispiel auch Endnoten an. Mein eigenes Schulkonto hat darauf keinen Zugriff. Deshalb kann ich die Notenansicht für Planstunde noch nicht entwickeln und testen.")
                         }
                         Body {
                             Layout.fillWidth: true
                             Layout.margins: 4
-                            text: qsTr("Wenn dein Konto neben Stundenplan, Vertretungen und Fehlzeiten auch Noten oder andere hier aufgeführte Funktionen bietet, kannst du bei der Entwicklung helfen. Ein Bericht zeigt uns, welche Datenformate dein Portal verwendet.")
-                        }
-                    }
-                    Rectangle {
-                        Layout.fillWidth: true
-                        implicitHeight: disclosure.implicitHeight + 24
-                        radius: 12
-                        color: theme.changedSurface
-                        border.color: theme.changedInk
-                        border.width: theme.highContrast ? 2 : 1
-                        ColumnLayout {
-                            id: disclosure
-                            anchors.fill: parent
-                            anchors.margins: 12
-                            spacing: 6
-                            Body {
-                                objectName: "schemaPrivacyWarning"
-                                Layout.fillWidth: true
-                                color: theme.changedInk
-                                font.weight: Font.DemiBold
-                                text: qsTr("Ein Bericht kann private Details verraten.")
-                            }
-                            Body {
-                                Layout.fillWidth: true
-                                color: theme.ink
-                                text: qsTr("Auch ohne Werte können die gewählte Funktion, vorhandene Felder und ihre Typen Rückschlüsse auf dein Konto oder deine Schule zulassen. Prüfe den Bericht, bevor du ihn teilst.")
-                            }
+                            text: qsTr("Siehst du eine dieser Funktionen in deinem Schulportal? Wähle sie unten aus und erstelle einen Bericht. Er zeigt mir, wie die Antwort aufgebaut ist. Du kannst ihn prüfen, kopieren und mir per E-Mail schicken.")
                         }
                     }
                     SettingsGroup {
-                        title: qsTr("Was passiert beim Test?")
+                        title: qsTr("Funktion auswählen")
                         Body {
                             Layout.fillWidth: true
                             Layout.margins: 4
-                            text: qsTr("1. Du wählst eine Funktion. Planstunde zeigt die geplanten API-Anfragen und liest die Daten erst, wenn du den Test startest. Dafür nutzt es deine bestehende Anmeldung beim Schulportal.")
-                        }
-                        Body {
-                            Layout.fillWidth: true
-                            Layout.margins: 4
-                            text: qsTr("2. Auf deinem Gerät ersetzt Planstunde die Inhalte bekannter Felder durch Typen wie Text, Zahl oder Ja/Nein. So können wir ein passendes Datenmodell bauen und mit erfundenen Beispielen testen.")
-                        }
-                        Body {
-                            Layout.fillWidth: true
-                            Layout.margins: 4
-                            text: schemaLab.recipient.length > 0
-                                ? qsTr("3. Du prüfst die Vorschau und entscheidest selbst, ob du den Bericht sendest.")
-                                : qsTr("3. Du kannst die Vorschau prüfen. In diesem Build bleibt der Bericht auf deinem Gerät.")
-                        }
-                    }
-                    SettingsGroup {
-                        title: qsTr("Funktion zum Testen auswählen")
-                        Body {
-                            Layout.fillWidth: true
-                            Layout.margins: 4
-                            text: qsTr("Zum Ausprobieren kannst du deinen aktuellen Wochenplan oder deine Fehlzeiten abrufen.")
+                            text: qsTr("Erst wenn du den Test startest, fragt Planstunde die Funktion mit deiner bestehenden Anmeldung ab. Der Bericht enthält bekannte Feldnamen und Datentypen. Die Werte aus dem Portal bleiben auf deinem Gerät.")
                         }
                         GridLayout {
                             Layout.fillWidth: true
@@ -2496,6 +2451,33 @@ ApplicationWindow {
                         }
                     }
 
+                    Rectangle {
+                        visible: schemaLab.selection.length > 0
+                        Layout.fillWidth: true
+                        implicitHeight: disclosure.implicitHeight + 24
+                        radius: 12
+                        color: theme.changedSurface
+                        border.color: theme.changedInk
+                        border.width: theme.highContrast ? 2 : 1
+                        ColumnLayout {
+                            id: disclosure
+                            anchors.fill: parent
+                            anchors.margins: 12
+                            spacing: 6
+                            Body {
+                                objectName: "schemaPrivacyWarning"
+                                Layout.fillWidth: true
+                                color: theme.changedInk
+                                font.weight: Font.DemiBold
+                                text: qsTr("Ein Bericht kann private Details verraten.")
+                            }
+                            Body {
+                                Layout.fillWidth: true
+                                color: theme.ink
+                                text: qsTr("Auch ohne Werte können die gewählte Funktion, vorhandene Felder und ihre Typen Rückschlüsse auf dein Konto oder deine Schule zulassen. Prüfe den Bericht, bevor du ihn teilst.")
+                            }
+                        }
+                    }
                     SettingsGroup {
                         objectName: "schemaRequests"
                         visible: schemaLab.report.requests.length > 0
@@ -2541,7 +2523,7 @@ ApplicationWindow {
                             Layout.topMargin: 8
                             primary: schemaLab.preview.length === 0
                             enabled: schemaLab.selection.length > 0 && !schemaLab.report.busy
-                            text: schemaLab.preview.length > 0 ? qsTr("Neue Vorschau erstellen") : qsTr("Vorschau erstellen")
+                            text: schemaLab.preview.length > 0 ? qsTr("Test wiederholen") : qsTr("Test starten")
                             onClicked: {
                                 schemaLab.lastAction = "collect"
                                 window.backend.prepareSchemaReport(schemaLab.selection)
@@ -2554,6 +2536,38 @@ ApplicationWindow {
                     SettingsGroup {
                         visible: schemaLab.preview.length > 0
                         title: qsTr("Berichtsvorschau")
+                        Body {
+                            Layout.fillWidth: true
+                            Layout.margins: 4
+                            wrapMode: Text.Wrap
+                            text: qsTr("Prüfe den Bericht unten. Wenn du ihn teilen möchtest, kopiere ihn und füge ihn in eine E-Mail an %1 ein.").arg(schemaLab.developerEmail)
+                        }
+                        AppButton {
+                            objectName: "schemaCopy"
+                            Layout.fillWidth: true
+                            primary: true
+                            enabled: !schemaLab.report.busy
+                            text: qsTr("Bericht kopieren")
+                            onClicked: {
+                                if (window.backend.copySchemaReport()) {
+                                    schemaLab.copied = true
+                                    Accessible.announce(copyFeedback.text, Accessible.Polite)
+                                }
+                            }
+                        }
+                        Body {
+                            id: copyFeedback
+                            objectName: "schemaCopyFeedback"
+                            Layout.fillWidth: true
+                            visible: schemaLab.copied
+                            text: qsTr("Bericht in die Zwischenablage kopiert.")
+                        }
+                        AppButton {
+                            Layout.fillWidth: true
+                            visible: schemaLab.copied
+                            text: qsTr("E-Mail schreiben")
+                            onClicked: Qt.openUrlExternally("mailto:" + schemaLab.developerEmail)
+                        }
                         TextArea {
                             objectName: "schemaPreview"
                             Layout.fillWidth: true
@@ -2572,9 +2586,8 @@ ApplicationWindow {
                             Layout.fillWidth: true
                             Layout.margins: 4
                             Layout.topMargin: 10
-                            text: schemaLab.recipient.length > 0
-                                ? qsTr("Empfänger %1. Beim Senden erhält der Betreiber diesen Bericht und kann deine IP-Adresse sehen.").arg(schemaLab.recipient)
-                                : qsTr("In diesem Build ist kein Empfänger eingerichtet. Die Vorschau bleibt lokal.")
+                            visible: schemaLab.recipient.length > 0
+                            text: qsTr("Empfänger %1. Beim Senden erhält der Betreiber diesen Bericht und kann deine IP-Adresse sehen.").arg(schemaLab.recipient)
                         }
                         CheckBox {
                             id: reviewed
@@ -2620,7 +2633,10 @@ ApplicationWindow {
                                 visible: schemaLab.recipient.length > 0
                                 enabled: !schemaLab.report.busy
                                 text: qsTr("Löschcode kopieren")
-                                onClicked: window.backend.copySchemaReceipt()
+                                onClicked: {
+                                    window.backend.copySchemaReceipt()
+                                    schemaLab.copied = false
+                                }
                             }
                             AppButton {
                                 Layout.fillWidth: true
@@ -2652,7 +2668,7 @@ ApplicationWindow {
                         title: qsTr("Gesendeten Bericht löschen")
                         Body {
                             Layout.fillWidth: true
-                            text: qsTr("Gib den Löschcode aus deiner Berichtsvorschau ein.")
+                            text: qsTr("Gib den Code ein, den du mit „Löschcode kopieren“ gesichert hast.")
                             Accessible.labelFor: schemaReceipt
                         }
                         LoginField {
@@ -2693,9 +2709,9 @@ ApplicationWindow {
                         AppButton {
                             Layout.fillWidth: true
                             Layout.topMargin: 6
-                            text: "admin@echteralsfake.me"
+                            text: schemaLab.developerEmail
                             Accessible.name: qsTr("E-Mail an den Entwickler").concat(" · ", text)
-                            onClicked: Qt.openUrlExternally("mailto:admin@echteralsfake.me")
+                            onClicked: Qt.openUrlExternally("mailto:" + schemaLab.developerEmail)
                         }
                         Body {
                             Layout.fillWidth: true

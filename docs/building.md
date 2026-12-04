@@ -47,7 +47,9 @@ uv run --no-sync python packaging/build_android.py \
   --wheels build/mobile-inputs/android --sdk "$ANDROID_SDK_ROOT" --ndk "$ANDROID_NDK_ROOT"
 ```
 
-The default produces an ARM64 debug APK under `build/android-aarch64/`. Use the x86-64 wheel pair and `--arch x86_64` for an emulator. Use `--dry-run` to check inputs and deployment commands. Install the resulting debug build on a test device with `adb install -r <apk>`. Check startup, timetable navigation, grades, foreground and background transitions, and network behavior.
+To get the ARM64 test APK from GitHub Actions, dispatch **Checks** and select **Build an installable Android ARM64 test APK**. Download the **Planstunde-android-arm64** artifact from that run.
+
+The default local build produces an ARM64 debug APK under `build/android-aarch64/`. Use the x86-64 wheel pair and `--arch x86_64` for an emulator. Use `--dry-run` to check inputs and deployment commands. Install the resulting debug build on a test device with `adb install -r <apk>`. Check startup, timetable navigation, grades, foreground and background transitions, and network behavior.
 
 The Android build keeps Qt libraries reachable from the app's QML imports, Python bindings and Android startup modules. It uses Basic controls for the app and its Qt file dialogs, so the APK can omit the other dialog styles. A verified trimmed wheel is reused when its source, QML imports and packaging scripts match. When adding a Python Qt import or a dynamically loaded plugin, update the runtime roots in [android_runtime.py](../packaging/android_runtime.py) and test the APK.
 

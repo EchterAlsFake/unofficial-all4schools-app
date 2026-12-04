@@ -309,12 +309,26 @@ class AppState(QObject):
     def schemaReport(self):
         return {
             "busy": self._active("schema-report"),
-            "preview": json.dumps(self._schema_draft, indent=2) if self._schema_draft else "",
+            "preview": self._schema_preview(),
             "requests": self._schema_steps,
             "sent": self._schema_sent,
             "error": self._schema_error,
             "status": self.tr(self._schema_status) if self._schema_status else "",
         }
+
+    def _schema_preview(self) -> str:
+        if not self._schema_draft:
+            return ""
+        # The pilot receiver's deletion code belongs only to the sender.
+        return json.dumps({key: self._schema_draft[key] for key in ("version", "endpoint", "fields")}, indent=2)
+
+    @Slot(result=bool)
+    def copySchemaReport(self) -> bool:
+        preview = self._schema_preview()
+        if not preview or self._active("schema-report"):
+            return False
+        QGuiApplication.clipboard().setText(preview)
+        return True
 
     def _schema_message(self, message: str, *, error: bool = False) -> None:
         self._schema_status = message

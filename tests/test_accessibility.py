@@ -471,7 +471,8 @@ def test_absences_screen_has_localized_period_status_and_date_filters(tmp_path):
     asyncio.run(check_absences(), loop_factory=lambda: QAsyncioEventLoop(app))
 
 
-def test_schema_lab_requires_an_explicit_preview_and_review(tmp_path):
+@pytest.mark.parametrize("pilot", [False, True])
+def test_schema_lab_requires_an_explicit_preview_and_review(tmp_path, pilot):
     app = QGuiApplication.instance() or QGuiApplication([])
     app.setQuitOnLastWindowClosed(False)
     events = []
@@ -497,7 +498,7 @@ def test_schema_lab_requires_an_explicit_preview_and_review(tmp_path):
             events.append(report)
 
     state = AppState(DemoProvider(), QSettings(str(tmp_path / "appearance.ini"), QSettings.Format.IniFormat),
-                     schema_reports=Receiver())
+                     schema_reports=Receiver() if pilot else None)
     state.provider = StudentPortal()
     state.appearance.language = "en"
 
@@ -524,7 +525,8 @@ def test_schema_lab_requires_an_explicit_preview_and_review(tmp_path):
             press("schemaEndpoint-replacement-notices")
             assert item("schemaRequestPath-2").property("text") == "GET /api//api/ReplacementHints/GetForDashboardWidget"
             assert item("schemaRequestStatus-2").property("text") == "Waiting"
-            assert events == []
+            assert events == [] and not item("schemaCopy").isVisible()
+            assert not state.copySchemaReport()
             press("schemaPrepare")
             await asyncio.wait_for(started.wait(), .5)
             assert item("schemaRequestStatus-0").property("text") == "Reused from this session"
@@ -536,13 +538,24 @@ def test_schema_lab_requires_an_explicit_preview_and_review(tmp_path):
             assert not item("schemaSend").isEnabled()
             readout = json.loads(item("schemaPreview").property("text"))
             assert readout["fields"] == {"Title": ["string"]}
+            assert "receipt" not in readout
+            press("schemaCopy")
+            assert app.clipboard().text() == item("schemaPreview").property("text")
+            assert item("schemaCopyFeedback").isVisible()
+            assert events == ["replacement-notices"]
             state.sendSchemaReport(False)
             assert "schema-report" not in state._tasks
-            press("schemaReviewConsent")
-            press("schemaSend")
-            await state._tasks["schema-report"]
-            assert events == ["replacement-notices", readout]
-            assert not item("schemaSend").isVisible()
+            if pilot:
+                press("schemaReviewConsent")
+                press("schemaSend")
+                await state._tasks["schema-report"]
+                assert events == ["replacement-notices", {**readout, "receipt": state._schema_draft["receipt"]}]
+                assert not item("schemaSend").isVisible()
+            else:
+                assert not item("schemaSend").isVisible()
+            press("schemaEndpoint-final-grades")
+            assert not item("schemaCopy").isVisible() and not state.copySchemaReport()
+            assert not item("schemaCopyFeedback").isVisible()
             state._set_provider(None)
             assert state.schemaReport["preview"] == "" and item("schemaLabTab") is None
         finally:

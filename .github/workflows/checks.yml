@@ -4,6 +4,11 @@ on:
   push:
   pull_request:
   workflow_dispatch:
+    inputs:
+      build_android_apk:
+        description: Build an installable Android ARM64 test APK
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -40,7 +45,7 @@ jobs:
 
 
   android:
-    name: Android ARM64 packaging inputs
+    name: Android ARM64
     if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     steps:
@@ -53,19 +58,34 @@ jobs:
       - name: Install toolchain
         run: |
           sudo apt-get update
-          sudo apt-get install -y ant libegl1 libopengl0 libgl1
+          sudo apt-get install -y ant autoconf automake ccache gettext libtool libltdl-dev libegl1 libopengl0 libgl1
           sdkmanager 'platforms;android-36' 'build-tools;36.0.0' 'ndk;28.2.13676358'
       - run: uv sync --locked
       - name: Install Android host tools
         run: |
           uv pip install 'buildozer @ git+https://github.com/kivy/buildozer.git@fe2a18cfedd28d45329d47eae8545c81c6e8fe9a' cython==3.3.0 jinja2 pkginfo tqdm pip
-      - name: Verify the Android wheels and patches
+      - name: Download the pinned Android wheels
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           mkdir -p build/mobile-inputs/android
           gh release download 6.12.0-api28 -R EchterAlsFake/PySide6-to-Android \
             -D build/mobile-inputs/android -p '*cp315-cp315-android_aarch64.whl'
+      - name: Prepare or build the Android app
+        env:
+          BUILD_APK: ${{ inputs.build_android_apk }}
+        run: |
+          export JAVA_HOME="${JAVA_HOME_21_X64}"
+          export PATH="$JAVA_HOME/bin:$PATH"
+          args=()
+          if [[ "$BUILD_APK" != true ]]; then args+=(--dry-run); fi
           uv run --no-sync python packaging/build_android.py \
             --wheels build/mobile-inputs/android --sdk "$ANDROID_HOME" \
-            --ndk "$ANDROID_HOME/ndk/28.2.13676358" --dry-run
+            --ndk "$ANDROID_HOME/ndk/28.2.13676358" "${args[@]}"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: inputs.build_android_apk
+        with:
+          name: Planstunde-android-arm64
+          path: build/android-aarch64/*-debug.apk
+          if-no-files-found: error
+          compression-level: 0
