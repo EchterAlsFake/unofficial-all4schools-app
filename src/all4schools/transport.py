@@ -85,6 +85,15 @@ class DirectTransport:
             if observer:
                 observer(-1)
 
+    async def check_connection(self, url: str) -> None:
+        # Even a redirect or a server that rejects HEAD proves that TLS connected.
+        try:
+            async with self.open("HEAD", url, timeout=8):
+                pass
+        except RequestRejected as exc:
+            if exc.status is None:
+                raise
+
     async def read(self, url: str, *, limit: int) -> bytes:
         return await self.request_bytes("GET", url, limit=limit)
 

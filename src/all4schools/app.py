@@ -46,7 +46,7 @@ from .student import (
     Absence, AbsenceOverview, AbsenceProvider, AbsenceSummaryProvider, AbsenceSummaryRules,
     DemoProvider, StudentProvider, TimetableProvider,
 )
-from .transport import RequestRejected, network_observer
+from .transport import DirectTransport, RequestRejected, network_observer
 from .vault import CredentialVault, VaultUnlockError, is_pin, unlock_secret_problem
 
 
@@ -113,6 +113,7 @@ class AppState(QObject):
         super().__init__()
         self._demo_provider = provider
         self._authenticate = authenticate
+        self._prepare_connection = sys.platform == "ios"
         self._vault = vault
         self._biometrics = biometrics
         self._notifier = notifier
@@ -767,6 +768,7 @@ class AppState(QObject):
         self._tasks[key] = task
         changed = {
             "login": self.loginChanged,
+            "portal-check": self.loginChanged,
             "biometrics": self.loginChanged,
             "week": self.timetableChanged,
             "absences": self.absencesChanged,
@@ -1228,6 +1230,39 @@ class AppState(QObject):
         except ValueError:
             return ""
 
+    @Property(bool, notify=loginChanged)
+    def needsPortalConnection(self):
+        return bool(self._prepare_connection and self._school_portal and not self.savedLogin
+                    and self.settings.value("school/connectedPortal", "") != self._school_portal)
+
+    @Property(bool, notify=loginChanged)
+    def checkingPortal(self):
+        return self._active("portal-check")
+
+    @Slot()
+    def checkPortal(self):
+        if self.needsPortalConnection and not self.checkingPortal and not self.hasProvider:
+            self._login_error = ""
+            self._start("portal-check", self._check_portal(self._school_portal))
+
+    async def _check_portal(self, portal: str) -> None:
+        transport = DirectTransport(portal)
+        for attempt in range(2):
+            try:
+                await transport.check_connection(portal)
+            except Exception:
+                if self._school_portal != portal:
+                    return
+                if attempt == 0:
+                    # iOS can reject the first connection while the permission sheet is open.
+                    await asyncio.sleep(1)
+                    continue
+                self._login_error = QT_TRANSLATE_NOOP("AppState", "Schulportal nicht erreichbar. Prüfe deine Verbindung. Falls du den lokalen Netzwerkzugriff abgelehnt hast, kannst du ihn in den iPhone-Einstellungen für Planstunde erlauben.")
+            else:
+                if self._school_portal == portal:
+                    self.settings.setValue("school/connectedPortal", portal)
+            return
+
     @Slot(str, result=bool)
     def selectSchool(self, value: str) -> bool:
         if self.hasProvider or self.offerSavedLogin or self.loginBusy or self.biometricsBusy:
@@ -1235,6 +1270,7 @@ class AppState(QObject):
         portal = self.schoolUrlPreview(value)
         if not portal:
             return False
+        self._cancel("portal-check")
         self._school_portal = portal
         self.settings.setValue("school/portal", portal)
         self._login_error = ""
@@ -1246,7 +1282,7 @@ class AppState(QObject):
     @Slot(str, str)
     def signIn(self, username: str, password: str):
         username = username.strip()
-        if (self.loginAvailable and self._school_portal and not self.hasProvider and not self.offerSavedLogin
+        if (self.loginAvailable and self._school_portal and not self.needsPortalConnection and not self.hasProvider and not self.offerSavedLogin
                 and not self.loginBusy and not self.biometricsBusy and username and password):
             self._login_error = ""
             self._biometric_fallback = False

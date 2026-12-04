@@ -690,3 +690,51 @@ def test_large_text_navigation_and_reading_order(tmp_path, width, height):
             assert await gui == 0
 
     asyncio.run(exercise(), loop_factory=lambda: QAsyncioEventLoop(app))
+
+
+def test_ios_checks_connection_before_showing_credentials(tmp_path, monkeypatch):
+    app = QGuiApplication.instance() or QGuiApplication([])
+    app.setQuitOnLastWindowClosed(False)
+    settings = QSettings(str(tmp_path / "ios.ini"), QSettings.Format.IniFormat)
+    calls = []
+
+    async def authenticate(*args):
+        pytest.fail("A connection check must never submit a login")
+
+    async def check(transport, url):
+        calls.append(url)
+        if len(calls) <= 2:
+            raise OSError("Unreachable")
+
+    monkeypatch.setattr(transport.DirectTransport, "check_connection", check)
+    state = AppState(DemoProvider(), settings, authenticate=authenticate)
+    state._prepare_connection = True
+    assert state.selectSchool(LEGACY_PORTAL)
+
+    async def exercise():
+        gui = asyncio.create_task(run_gui(app, state))
+        await asyncio.sleep(.15)
+        window, = app.topLevelWindows()
+        window.resize(320, 568)
+        field = window.findChild(QObject, "portalUsername")
+        button = window.findChild(QObject, "portalSignInButton")
+        try:
+            assert not field.isVisible() and button.property("text") == "Verbindung prüfen"
+            state.signIn("student", "school password")
+            assert not state.loginBusy
+            for expected in (False, True):
+                button.forceActiveFocus()
+                QTest.keyClick(window, Qt.Key.Key_Space)
+                assert state.checkingPortal and not button.isEnabled()
+                await state._tasks["portal-check"]
+                await asyncio.sleep(0)
+                assert field.isVisible() == expected
+                assert bool(state.loginError) != expected
+            assert calls == [LEGACY_PORTAL] * 3 and not state.needsPortalConnection
+            assert button.property("text") == "Anmelden"
+            assert state.selectSchool("other.example.test") and state.needsPortalConnection
+        finally:
+            window.close()
+            assert await gui == 0
+
+    asyncio.run(exercise(), loop_factory=lambda: QAsyncioEventLoop(app))

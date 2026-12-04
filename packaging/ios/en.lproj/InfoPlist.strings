@@ -1,1 +1,2 @@
 "NSFaceIDUsageDescription" = "Unlock your saved school account with Face ID.";
+"NSLocalNetworkUsageDescription" = "Planstunde needs access to reach your school portal when it is on the local network.";

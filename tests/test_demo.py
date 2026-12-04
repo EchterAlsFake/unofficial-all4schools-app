@@ -295,3 +295,24 @@ async def test_load_started_before_automatic_consent_change_is_discarded(tmp_pat
     await asyncio.sleep(0)
     reports.send_timing.assert_not_awaited()
     await state.close()
+
+
+async def test_school_connection_recovers_after_permission_prompt(tmp_path, monkeypatch):
+    state = AppState(DemoProvider(), settings_at(tmp_path))
+    state.provider = None
+    state._prepare_connection = True
+    assert state.selectSchool(LEGACY_PORTAL)
+    calls = []
+
+    async def probe(transport, portal):
+        calls.append(portal)
+        if len(calls) == 1:
+            raise OSError("permission pending")
+
+    monkeypatch.setattr(client.DirectTransport, "check_connection", probe)
+    state.checkPortal()
+    state.checkPortal()
+    await state._tasks["portal-check"]
+    assert calls == [LEGACY_PORTAL, LEGACY_PORTAL]
+    assert not state.needsPortalConnection and not state.loginError
+    await state.close()

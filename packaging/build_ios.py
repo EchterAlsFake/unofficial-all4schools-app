@@ -154,6 +154,7 @@ def main() -> None:
                 CFBundleShortVersionString=__version__,
                 CFBundleVersion=os.environ.get("PLANSTUNDE_IOS_BUILD_NUMBER", __version__),
                 CFBundleLocalizations=["de", "en"],
+                NSLocalNetworkUsageDescription="Planstunde benötigt Zugriff, um dein Schulportal zu erreichen, wenn es im lokalen Netzwerk liegt.",
                 NSFaceIDUsageDescription="Entsperre deinen gespeicherten Schulzugang mit Face ID.")
     plist.write_bytes(plistlib.dumps(info))
     print(project.parent)

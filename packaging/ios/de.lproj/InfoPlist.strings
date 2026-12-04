@@ -1,1 +1,2 @@
 "NSFaceIDUsageDescription" = "Entsperre deinen gespeicherten Schulzugang mit Face ID.";
+"NSLocalNetworkUsageDescription" = "Planstunde benötigt Zugriff, um dein Schulportal zu erreichen, wenn es im lokalen Netzwerk liegt.";

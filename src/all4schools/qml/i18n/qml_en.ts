@@ -212,6 +212,10 @@
         <translation>The system could not show the notification.</translation>
     </message>
     <message>
+        <source>Schulportal nicht erreichbar. Prüfe deine Verbindung. Falls du den lokalen Netzwerkzugriff abgelehnt hast, kannst du ihn in den iPhone-Einstellungen für Planstunde erlauben.</source>
+        <translation>School portal unreachable. Check your connection. If you denied local network access, you can enable it in the iPhone settings for Planstunde.</translation>
+    </message>
+    <message>
         <source>Biometrisches Entsperren ist gerade nicht verfügbar.</source>
         <translation>Biometric unlock is temporarily unavailable.</translation>
     </message>
@@ -888,6 +892,22 @@
     <message>
         <source>Prüfe das Datumsformat und die Reihenfolge der Daten.</source>
         <translation>Check the date format and make sure the start date comes first.</translation>
+    </message>
+    <message>
+        <source>Schulportal verbinden</source>
+        <translation>Connect to school portal</translation>
+    </message>
+    <message>
+        <source>Planstunde prüft zuerst die Verbindung zu deiner Schule. Liegt das Portal im lokalen Netzwerk, erlaube den Zugriff, wenn dein iPhone danach fragt. Zugangsdaten werden erst bei der Anmeldung gesendet.</source>
+        <translation>Planstunde first checks the connection to your school. If the portal is on your local network, allow access when your iPhone asks. Login details are only sent when you sign in.</translation>
+    </message>
+    <message>
+        <source>Verbindung wird geprüft …</source>
+        <translation>Checking connection …</translation>
+    </message>
+    <message>
+        <source>Verbindung prüfen</source>
+        <translation>Check connection</translation>
     </message>
     <message>
         <source>Anzeigen</source>

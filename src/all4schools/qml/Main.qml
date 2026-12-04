@@ -1522,7 +1522,8 @@ ApplicationWindow {
                     readonly property bool unlocking: !offering && window.backend.savedLogin && !useSchoolPassword
                     readonly property bool biometricFirst: unlocking && window.backend.biometricsEnabled
                                                            && !useVaultSecret && !window.backend.biometricFallback
-                    readonly property bool enteringCredentials: !unlocking && !offering
+                    readonly property bool connecting: !unlocking && !offering && window.backend.needsPortalConnection
+                    readonly property bool enteringCredentials: !unlocking && !offering && !connecting
                     readonly property string secretStatus: saving ? window.backend.unlockSecretStatus(vaultPassphrase.text) : ""
                     readonly property bool secretValid: secretStatus === "pin" || secretStatus === "passphrase"
                     readonly property bool secretConfirmed: secretValid && vaultPassphrase.text === confirmPassphrase.text
@@ -1600,6 +1601,10 @@ ApplicationWindow {
                     function submit() {
                         if (choosingSchool || !signInButton.enabled)
                             return
+                        if (connecting) {
+                            window.backend.checkPortal()
+                            return
+                        }
                         if (choosing) {
                             saveMethod = window.backend.onboardingBiometrics ? "biometric" : "secret"
                             scroll.scrollToTop()
@@ -1777,7 +1782,8 @@ ApplicationWindow {
 
                         Heading {
                             Layout.fillWidth: true
-                            text: signInCard.unlocking ? qsTr("Gespeicherten Zugang entsperren")
+                            text: signInCard.connecting ? qsTr("Schulportal verbinden")
+                                  : signInCard.unlocking ? qsTr("Gespeicherten Zugang entsperren")
                                   : signInCard.saving ? (signInCard.saveMethod === "biometric"
                                       ? qsTr("PIN oder Passphrase als Ersatz") : qsTr("PIN oder Passphrase festlegen"))
                                   : signInCard.choosing ? (window.backend.savedLogin ? qsTr("Gespeicherten Zugang aktualisieren?")
@@ -1796,7 +1802,7 @@ ApplicationWindow {
                         }
                         Body {
                             Layout.fillWidth: true
-                            visible: !signInCard.biometricFirst && !signInCard.enteringCredentials
+                            visible: !signInCard.connecting && !signInCard.biometricFirst && !signInCard.enteringCredentials
                             text: signInCard.unlocking ? qsTr("Gib deine PIN oder Passphrase für dieses Gerät ein.")
                                   : signInCard.saving ? (signInCard.saveMethod === "biometric"
                                       ? qsTr("Damit kannst du deinen Zugang entsperren, wenn Biometrie nicht verfügbar ist.")
@@ -1939,6 +1945,11 @@ ApplicationWindow {
                         }
                         Body {
                             Layout.fillWidth: true
+                            visible: signInCard.connecting
+                            text: qsTr("Planstunde prüft zuerst die Verbindung zu deiner Schule. Liegt das Portal im lokalen Netzwerk, erlaube den Zugriff, wenn dein iPhone danach fragt. Zugangsdaten werden erst bei der Anmeldung gesendet.")
+                        }
+                        Body {
+                            Layout.fillWidth: true
                             visible: signInCard.enteringCredentials
                             text: qsTr("Deine Zugangsdaten werden direkt an dein Schulportal gesendet.")
                         }
@@ -1948,10 +1959,12 @@ ApplicationWindow {
                             Layout.fillWidth: true
                             primary: true
                             enabled: !window.backend.loginBusy && !window.backend.biometricsBusy
-                                     && (signInCard.unlocking ? (signInCard.biometricFirst || vaultPassphrase.text.length > 0)
+                                     && (signInCard.connecting ? !window.backend.checkingPortal
+                                     : signInCard.unlocking ? (signInCard.biometricFirst || vaultPassphrase.text.length > 0)
                                      : signInCard.saving ? signInCard.secretConfirmed : signInCard.choosing
                                        || (username.text.trim().length > 0 && password.text.length > 0))
-                            text: window.backend.loginBusy ? (signInCard.saving ? qsTr("Einrichtung läuft …") : qsTr("Anmeldung läuft …"))
+                            text: signInCard.connecting ? (window.backend.checkingPortal ? qsTr("Verbindung wird geprüft …") : qsTr("Verbindung prüfen"))
+                                  : window.backend.loginBusy ? (signInCard.saving ? qsTr("Einrichtung läuft …") : qsTr("Anmeldung läuft …"))
                                   : signInCard.biometricFirst ? window.biometricAction
                                   : signInCard.unlocking ? qsTr("Entsperren und anmelden")
                                   : signInCard.saving ? (signInCard.saveMethod === "biometric"
